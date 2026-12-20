@@ -22,6 +22,17 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  quality:
+    if: github.ref == 'refs/heads/fix/pooyan-tv-0.9.3-quality' && github.event_name == 'push'
+    name: Public player quality check
+    runs-on: ubuntu-24.04
+    timeout-minutes: 3
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: python3 tools/ci/player-quality-check.py
+
   worker:
     name: Resolver Worker tests
     runs-on: ubuntu-24.04
@@ -35,6 +46,7 @@ jobs:
         run: node --test resolver-worker/resolver.test.mjs
 
   android:
+    if: github.ref != 'refs/heads/fix/pooyan-tv-0.9.3-quality' || !github.event.created
     name: Unit tests, lint, debug APK
     runs-on: ubuntu-24.04
     timeout-minutes: 45
