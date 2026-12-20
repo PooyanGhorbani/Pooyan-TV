@@ -248,9 +248,13 @@ public class TvPremiumInstrumentedTest {
  @Test public void continueWatchingParticipatesInRemoteTraversal(){
   LibraryStore library=new LibraryStore(context());String page="https://farsiplex.com/movie/continue-fixture/";
   library.savePlayback("Continue fixture","https://example.invalid/continue.mp4",page,20000,100000);
-  try(ActivityScenario<MainActivity> scenario=ActivityScenario.launch(MainActivity.class)){
+  try(ActivityScenario<MainActivity> scenario=ActivityScenario.launch(new android.content.Intent(context(),MainActivity.class).putExtra(MainActivity.EXTRA_OFFLINE_UI_TEST,true))){
    scenario.onActivity(a->{set(a,"destroyed",true);LinearLayout content=(LinearLayout)field(a,"content");View slot=(View)field(a,"continueSlot");for(int i=content.getChildCount()-1;i>content.indexOfChild(slot);i--)content.removeViewAt(i);LinearLayout row=new LinearLayout(a);content.addView(row);invoke(a,"card",new Class[]{LinearLayout.class,FarsiPlexTitle.class},row,new FarsiPlexTitle("https://farsiplex.com/movie/after-resume/","movie","After resume"));});
-   InstrumentationRegistry.getInstrumentation().waitForIdleSync();key(KeyEvent.KEYCODE_DPAD_DOWN);key(KeyEvent.KEYCODE_DPAD_DOWN);
+   InstrumentationRegistry.getInstrumentation().waitForIdleSync();
+   scenario.onActivity(a->assertEquals("nav:خانه",a.getCurrentFocus().getTag()));
+   key(KeyEvent.KEYCODE_DPAD_LEFT);
+   scenario.onActivity(a->assertEquals("home-primary",a.getCurrentFocus().getTag()));
+   key(KeyEvent.KEYCODE_DPAD_DOWN);
    scenario.onActivity(a->assertEquals("resume:"+PlaybackResumePolicy.identity("",page),a.getCurrentFocus().getTag()));
    key(KeyEvent.KEYCODE_DPAD_DOWN);scenario.onActivity(a->assertEquals("https://farsiplex.com/movie/after-resume/",a.getCurrentFocus().getTag()));
    key(KeyEvent.KEYCODE_DPAD_UP);scenario.onActivity(a->assertEquals("resume:"+PlaybackResumePolicy.identity("",page),a.getCurrentFocus().getTag()));

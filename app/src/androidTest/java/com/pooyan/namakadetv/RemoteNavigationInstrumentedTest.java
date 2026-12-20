@@ -19,6 +19,21 @@ import org.junit.runner.RunWith;
 public class RemoteNavigationInstrumentedTest {
     private static final String[] ORDER = {"پروفایل‌ها", "خانه", "فیلم‌ها", "سریال‌ها", "فهرست من", "جست‌وجو", "تنظیمات"};
 
+    private ProfileStore profiles;
+    private boolean previousPicker;
+
+    @org.junit.Before public void startInHomeForRailTests() {
+        android.app.Instrumentation in = InstrumentationRegistry.getInstrumentation();
+        in.setInTouchMode(false);
+        profiles = new ProfileStore(in.getTargetContext());
+        previousPicker = profiles.picker();
+        profiles.picker(false);
+    }
+
+    @org.junit.After public void restorePicker() {
+        if (profiles != null) profiles.picker(previousPicker);
+    }
+
     private static Object field(Object target, String name) throws Exception {
         Field f = MainActivity.class.getDeclaredField(name); f.setAccessible(true); return f.get(target);
     }

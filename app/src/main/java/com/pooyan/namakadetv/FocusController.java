@@ -267,6 +267,10 @@ final class FocusController {
         if (returnView != null && content != null && isInside(returnView, content) && returnView.isShown()) target = returnView;
         if (target == null && returnTag != null && content != null) target = content.findViewWithTag(returnTag);
         if (target == null) target = host.firstContentFocus();
-        return target != null && host.focusContentView(target);
+        if (target == null || !host.focusContentView(target)) return false;
+        // An explicit exit has a confirmed target. Debounce only transient focus changes.
+        inSidebar = false;
+        setExpanded(false);
+        return true;
     }
 }
