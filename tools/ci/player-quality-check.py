@@ -49,32 +49,36 @@ def shape(label, body):
     print(label, 'heights', sorted(set(HEIGHT.findall(body))), 'MP4 refs', body.count('.mp4'),
           'frames', len(doc.find('iframe')), 'data', sorted(set(
               k for _, d in doc.tags for k in d if re.fullmatch(r'data-(?:quality|level|height|res|src|file)[0-9]*', k))))
-    if label == 'play':
-        for tag, attrs in doc.tags:
-            for key, raw in attrs.items():
-                if not raw or not ('.mp4' in raw or 'jwplayer/' in raw or HEIGHT.search(raw) and key.startswith('data-')):
-                    continue
-                u = urls.urlsplit(raw)
-                print('markup',tag,key,'keys',[k for k in attrs if re.fullmatch(r'[-\w]{1,24}', k)],
-                    'cdn',u.netloc=='pl.farsiplex.buzz','host',u.netloc=='farsiplex.com',
-                    'heights', HEIGHT.findall(u.path),'query keys',
-                    [k for k in urls.parse_qs(u.query) if re.fullmatch(r'[a-zA-Z_]{1,18}',k)],'query resolutions',HEIGHT.findall(urls.unquote(u.query)))
-        for line in body.splitlines():
-            if '.mp4' in line or 'jwplayer/' in line or re.search(r'(?:480|720|1080)p?',line):
-                print('markers',re.findall(r'(?:iframe|data-src|jwplayer|src|href|quality|1080|720|480|360|mp4|download|pl\.farsiplex\.buzz|div|class|file|option|span|server|label|button|player|\.m3u8)',line)[:40])
     for m in list(re.finditer(r'\b(?:var|const|let)\s+jw\s*=\s*(?=\{)', body))[:2]:
         try:
             config, size = json.JSONDecoder().raw_decode(body[m.end():])
         except ValueError:
             print('non-JSON config')
             continue
-        file=urls.urlsplit(config.get('file',''))
-        print('source quality', HEIGHT.findall(file.path[-80:]), 'CDN',file.netloc=='pl.farsiplex.buzz',
-              'path label', HEIGHT.sub('#',file.path) in knownPaths)
-        knownPaths.add(HEIGHT.sub('#',file.path))
+        for k in ('file','file2'):
+            raw=config.get(k,'')
+            describe(k,raw)
+        js = ' '.join(x for x in body.splitlines() if 'jw.' in x or 'location.' in x)
+        print('markers',sorted(set(re.findall(r'(?:URLSearchParams|[Pp]arameter|location.search|jw.file2?|location.href|source|[Rr]eplace|getQuery|[Pp]aram|decodeURIComponent|[Ss]ource)',js))))
 
 
-knownPaths=set()
+def describe(k,raw):
+    u=urls.urlsplit(raw)
+    host = u.hostname or 'relative'
+    if not re.fullmatch(r'[a-z0-9.-]{1,60}',host):
+        return
+    print('source',k, 'host',host, 'https',u.scheme=='https', 'path components', len(u.path.split('/')),
+          'location', [part for part in ('movies','series','480','720','1080','.new.','.mp4') if part in u.path],
+          'query fields', [n for n in ('md5','expires','token','key') if n in urls.parse_qs(u.query)],
+          'match group',group(raw,links),'base group',group(HEIGHT.sub('#', u.path),paths))
+
+
+def group(v,items):
+    if v not in items:items.append(v)
+    return items.index(v)+1
+
+
+links,paths=[],[]
 
 def sample(label, path):
     op = session()
@@ -98,7 +102,14 @@ def sample(label, path):
     approved = [u for u in frames if re.fullmatch(r'https://farsiplex\.com/jwplayer/?(?:\?.*)?', u)]
     print(label, 'published players', len(approved), 'distinct',len(set(approved)))
     for url in list(dict.fromkeys(approved))[:4]:
-        shape('embed', get(op, url[len(SITE):]))
+        params=urls.parse_qs(urls.urlsplit(url).query)
+        src=params.get('source',[''])[0]
+        describe('iframe',src)
+        print('source type',params.get('type')==['mp4'],'id matches',params.get('id')==[field['value']])
+        req=web.Request(url,headers={'Referer':SITE+'/'})
+        with op.open(req,timeout=10) as r:
+            print('source cache',[(h,r.headers.get(h)) for h in ('Age','CF-Cache-Status','X-Cache','X-LiteSpeed-Cache') if r.headers.get(h,'') in ['HIT','MISS','hit','miss','BYPASS','DYNAMIC'] or r.headers.get(h,'').isdigit()])
+            shape('embed',r.read(1000000).decode('utf-8','replace'))
 
 
 def movie():
