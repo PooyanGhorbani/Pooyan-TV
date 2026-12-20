@@ -17,7 +17,7 @@ public final class MediaProbe {
         public final boolean valid;
         public final SourceHealth.Failure failure;
         final int status;
-        final boolean canTry;
+        final boolean canTry, syntheticDns;
         final String detail;
 
         Result(boolean valid, SourceHealth.Failure failure) {
@@ -27,6 +27,10 @@ public final class MediaProbe {
             this(valid, failure, status, detail, false);
         }
         Result(boolean valid, SourceHealth.Failure failure, int status, String detail, boolean canTry) {
+            this(valid, failure, status, detail, canTry, false);
+        }
+        Result(boolean valid, SourceHealth.Failure failure, int status, String detail, boolean canTry, boolean syntheticDns) {
+            this.syntheticDns = syntheticDns;
             this.canTry = canTry;
             this.valid = valid;
             this.failure = failure;
@@ -129,7 +133,7 @@ public final class MediaProbe {
             // player test for the fixed provider when BOTH names use a synthetic proxy range.
             boolean proxy = fromPlayer && providerMp4(url) && NetworkGuard.providerUsesSyntheticDns();
             return new Result(false, SourceHealth.Failure.NETWORK, 0,
-                    proxy ? "بررسی اولیه با DNS مجازی انجام نشد." : "شبکه برای سرور ویدئو نشانی غیرعمومی برگرداند (DNS).", proxy);
+                    proxy ? "بررسی اولیه با DNS مجازی انجام نشد." : "شبکه برای سرور ویدئو نشانی غیرعمومی برگرداند (DNS).", proxy, proxy);
         } catch (SSLException e) {
             return new Result(false, SourceHealth.Failure.NETWORK, 0, "ارتباط امن با سرور ویدئو برقرار نشد (TLS).");
         } catch (IOException e) {

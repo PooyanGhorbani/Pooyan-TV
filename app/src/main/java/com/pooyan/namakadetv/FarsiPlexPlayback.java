@@ -23,17 +23,22 @@ import javax.net.ssl.SSLException;
 public final class FarsiPlexPlayback {
     private static final String SITE = FarsiPlexUrlPolicy.SITE;
     private static final String WATCH = SITE + "/play/";
-    static final String CLIENT = "PooyanTV/0.9.3 (Android TV; public catalog client)";
+    static final String CLIENT = "PooyanTV/0.9.4 (Android TV; public catalog client)";
 
     private FarsiPlexPlayback() {}
 
     public static final class Result {
         public final String media, error;
+        final boolean syntheticDns;
         public final List<PlaybackCandidate> candidates, trials;
         Result(String media, String error, List<PlaybackCandidate> candidates) {
             this(media, error, candidates, Collections.emptyList());
         }
         Result(String media, String error, List<PlaybackCandidate> candidates, List<PlaybackCandidate> trials) {
+            this(media,error,candidates,trials,false);
+        }
+        Result(String media, String error, List<PlaybackCandidate> candidates, List<PlaybackCandidate> trials, boolean syntheticDns) {
+            this.syntheticDns = syntheticDns;
             this.trials = trials;
             this.media = media;
             this.error = error;

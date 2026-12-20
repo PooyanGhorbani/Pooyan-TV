@@ -250,12 +250,14 @@ public class RemoteNavigationTest {
         View decor=activity.getWindow().getDecorView();
         android.widget.TextView primary=decor.findViewWithTag("detail-primary");
         assertTrue(primary.getText().toString().contains("آزمایش پخش"));
+        assertNull(decor.findViewWithTag("detail-playback-status"));
         assertNotNull(decor.findViewWithTag("detail-manual"));
         assertNull(org.robolectric.Shadows.shadowOf(activity).getNextStartedActivity());
         assertTrue(primary.performClick());
         Intent player=org.robolectric.Shadows.shadowOf(activity).getNextStartedActivity();
         assertNotNull(player);
         assertEquals(PlayerActivity.class.getName(),player.getComponent().getClassName());
+        assertTrue(player.getBooleanExtra("explicit_provider_trial",false));
         assertEquals(url,player.getStringExtra(PlayerActivity.EXTRA_URL));
         assertNull(new LocalStreams(activity).get("farsiplex:"+item.url));
     }

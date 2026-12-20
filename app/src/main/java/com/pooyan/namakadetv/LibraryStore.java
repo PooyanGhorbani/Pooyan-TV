@@ -51,7 +51,15 @@ public final class LibraryStore {
             Entry e = entries.get(i);
             JSONObject j = new JSONObject();
             try {
-                j.put("title", e.title); j.put("url", e.url); j.put("page", e.pageUrl);
+                String savedUrl = e.url;
+                String savedPage = e.pageUrl;
+                // Continue watching opens the title again. Do not retain short-lived provider URLs.
+                if (MediaProbe.providerMedia(savedUrl) && StreamDetector.isHttpsUrl(savedPage)
+                        && !FarsiPlexUrlPolicy.mediaType(savedPage).isEmpty()) {
+                    savedPage = FarsiPlexUrlPolicy.normalize(FarsiPlexUrlPolicy.SITE, savedPage);
+                    savedUrl = savedPage;
+                }
+                j.put("title", e.title); j.put("url", savedUrl); j.put("page", savedPage);
                 j.put("pos", e.positionMs); j.put("poster", e.posterUrl == null ? "" : e.posterUrl); j.put("duration", e.durationMs);
                 j.put("updated", e.updatedAt);
                 data.put(j);

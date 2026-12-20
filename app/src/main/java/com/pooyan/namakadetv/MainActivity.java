@@ -774,7 +774,9 @@ public final class MainActivity extends Activity {
     private LinearLayout returnContent,returnNavigation;
     private TextView returnStatus;
     private String returnScreen;
+    private String loadingDetailUrl;
     private void detail(FarsiPlexTitle item){
+        if("detail".equals(screen)&&item.url.equals(loadingDetailUrl))return;
         int request=++detailRequest;
         if(!"detail".equals(screen)){
             parentSeries=null;
@@ -783,9 +785,10 @@ public final class MainActivity extends Activity {
         }
         selected=item;showDetail(item,offlineUiTest);
         if(offlineUiTest)return;
-        int token=generation;
+        loadingDetailUrl=item.url;
         source.detail(item,(full,error)->{
             if(destroyed||!"detail".equals(screen)||selected==null||!selected.url.equals(item.url)||request!=detailRequest)return;
+            loadingDetailUrl=null;
             selected=full;showDetail(full,true);
             if(error!=null)info(error);
             new LibraryStore(this).visit(full.name,full.url,full.poster);
@@ -900,7 +903,7 @@ public final class MainActivity extends Activity {
         });
         favoriteAction.setTag("detail-favorite");favoriteAction.setTextSize(14);
         primaryRow.addView(favoriteAction,new LinearLayout.LayoutParams(0,dp(46),1f));
-        if((url==null||url.isEmpty())&&!("series".equals(item.kind))){
+        if((url==null||url.isEmpty())&&!"series".equals(item.kind)&&!(trial&&item.playbackError.isEmpty())){
             TextView noMedia=text(complete?(item.playbackError.isEmpty()?"منبع پخش برای این عنوان تأیید نشده است.":item.playbackError):"در حال بررسی امکان پخش…",12,0xFFFFD27A,false);
             noMedia.setTag("detail-playback-status");LinearLayout.LayoutParams nm=lp(-1,-2);nm.topMargin=dp(2);infoPanel.addView(noMedia,nm);
         }
@@ -1039,7 +1042,7 @@ public final class MainActivity extends Activity {
         info(complete?"اطلاعات عنوان آماده است":"در حال دریافت جزئیات…");
     }
     private void backToList(){
-        detailRequest++;
+        detailRequest++;loadingDetailUrl=null;
         if(selected!=null&&"episode".equals(selected.kind)&&parentSeries!=null){
             FarsiPlexTitle series=parentSeries;parentSeries=null;selected=series;showDetail(series,true);return;
         }
@@ -1144,7 +1147,10 @@ public final class MainActivity extends Activity {
         intent.putExtra(PlayerActivity.EXTRA_TITLE,title);intent.putExtra(PlayerActivity.EXTRA_URL,url);
         if(StreamDetector.isHttpsUrl(page))intent.putExtra(PlayerActivity.EXTRA_PAGE_URL,page);
         List<PlaybackCandidate> candidates=new ArrayList<>();
-        if(trials!=null)candidates.addAll(trials);
+        if(trials!=null){
+            intent.putExtra("explicit_provider_trial",true);
+            candidates.addAll(trials);
+        }
         else if(selected!=null&&selected.url.equals(page))candidates.addAll(selected.candidates);
         if(!candidates.isEmpty()){
             String last=new UltimateSourceStore(this).lastGood(UltimateIdentity.contentKey(selected));
@@ -1448,7 +1454,7 @@ public final class MainActivity extends Activity {
         recommendSlot.setVisibility(preferences.getBoolean("home_recommendations",true)?View.VISIBLE:View.GONE);
         if(focus!=null){View v=root.findViewWithTag(focus);if(v!=null)v.requestFocus();}
     }
-    private void switchProfile(String id){new ProfileStore(this).select(id);preferences=ProfileStore.data(this,"pooyan_farsiplex_v04");streams=new LocalStreams(this);returnView=null;parentSeries=null;detailRequest++;home();}
+    private void switchProfile(String id){new ProfileStore(this).select(id);preferences=ProfileStore.data(this,"pooyan_farsiplex_v04");streams=new LocalStreams(this);returnView=null;parentSeries=null;detailRequest++;loadingDetailUrl=null;home();}
     private void chooseProfile(boolean manage){
         ProfileStore profiles=new ProfileStore(this);JSONArray list=profiles.list();
         begin("profiles");title("پروفایل‌ها","هر پروفایل فهرست، تنظیمات و پیشرفت تماشای خودش را دارد.");

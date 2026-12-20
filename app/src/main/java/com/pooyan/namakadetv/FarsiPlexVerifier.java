@@ -67,6 +67,7 @@ final class FarsiPlexVerifier {
         List<PlaybackCandidate> valid = new ArrayList<>();
         List<PlaybackCandidate> trials = new ArrayList<>();
         MediaProbe.Result failure = null, trialReason = null;
+        boolean onlySynthetic = true;
         for (int i = 0; i < count; i++) {
             PlaybackCandidate c = entries.get(i);
             MediaProbe.Result result = results[i];
@@ -76,15 +77,16 @@ final class FarsiPlexVerifier {
                 if (failure == null || result.status != 0) failure = result;
                 if (result.canTry && MediaProbe.providerMp4(c.url)) {
                     trials.add(c);
-                    trialReason = result;
+                    onlySynthetic &= result.syntheticDns;
+                    if (trialReason == null || !result.syntheticDns) trialReason = result;
                 }
             }
         }
         if (!valid.isEmpty()) return new FarsiPlexPlayback.Result(valid.get(0).url, "", valid);
         String error = failure == null ? "مهلت بررسی ویدئو تمام شد." : failure.message();
         if (trialReason != null) {
-            return new FarsiPlexPlayback.Result("", "لینک پیدا شد. " + trialReason.message(),
-                    valid, trials);
+            return new FarsiPlexPlayback.Result("", onlySynthetic ? "" : "لینک پیدا شد. " + trialReason.message(),
+                    valid, trials, onlySynthetic);
         }
         return FarsiPlexPlayback.unavailable("بررسی ویدئو انجام نشد. " + error);
     }

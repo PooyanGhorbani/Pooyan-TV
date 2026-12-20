@@ -67,7 +67,7 @@ public final class PlayerActivity extends Activity {
     private List<PlaybackCandidate> candidates=new ArrayList<>();
     private String ultimateKey="",ultimateSeriesKey="",ultimateManual="",ultimateLastReady="";
     private boolean ultimateTrailerPlayback;
-    private final SourceHealth.Session failoverSession=new SourceHealth.Session();
+    private SourceHealth.Session failoverSession=new SourceHealth.Session();
     private PlaybackCandidate currentCandidate;private boolean switching,stopping,nextOffered,nextLoading;
     private long compatibleDuration;private int playbackGeneration;
     private DefaultHttpDataSource.Factory httpFactory;
@@ -124,6 +124,7 @@ public final class PlayerActivity extends Activity {
             finish(); return;
         }
         library = new LibraryStore(this);
+        explicitProviderTrial=getIntent().getBooleanExtra("explicit_provider_trial",false);
         ultimateTrailerPlayback=getIntent().getBooleanExtra("ultimate_trailer",false);
         ultimateKey=getIntent().getStringExtra("ultimate_key");if(ultimateKey==null)ultimateKey="";
         ultimateSeriesKey=getIntent().getStringExtra("ultimate_series_key");if(ultimateSeriesKey==null)ultimateSeriesKey="";
@@ -157,7 +158,7 @@ public final class PlayerActivity extends Activity {
     }
     private void startChoice(boolean restart){
         resumePrompt=false;resumePlayWhenReady=true;
-        if(restart){pendingPosition=0;library.removePlayback(streamUrl,pageUrl);if(!ultimateKey.isEmpty())new UltimateProgressStore(this).clear(ultimateKey);if(player!=null)player.seekTo(0);}
+        if(restart){recovery.seek(0);pendingPosition=0;library.removePlayback(streamUrl,pageUrl);if(!ultimateKey.isEmpty())new UltimateProgressStore(this).clear(ultimateKey);if(player!=null)player.seekTo(0);}
         if(player!=null)player.play();revealControls();
     }
 
@@ -356,6 +357,9 @@ public final class PlayerActivity extends Activity {
                     long duration=player.getDuration();
                     if(compatibleDuration>0&&duration>0&&Math.abs(duration-compatibleDuration)>Math.max(60000,compatibleDuration/20)){failover(SourceHealth.Failure.INCOMPATIBLE);return;}
                     if(duration>0)compatibleDuration=duration;
+                    currentReady=true;
+                    if(recovery.ready())new UltimateDiagnostics(PlayerActivity.this).count("recovered");
+                    ultimateLastError="";
                     if(!ultimateKey.isEmpty()&&currentCandidate!=null&&!currentCandidate.url.equals(ultimateLastReady)){
                         new UltimateSourceStore(PlayerActivity.this).success(ultimateKey,currentCandidate.url);
                         new UltimateDiagnostics(PlayerActivity.this).count("success");
@@ -366,19 +370,12 @@ public final class PlayerActivity extends Activity {
                 else if (state == Player.STATE_ENDED) { stateView.setText("پخش تمام شد"); saveProgress(); }
             }
             @Override public void onIsPlayingChanged(boolean playing) {
+                handler.removeCallbacks(stablePlayback);
+                if(playing&&!stopping)handler.postDelayed(stablePlayback,PlaybackRecovery.STABLE_MS);
                 if (playButton != null) playButton.setText(playing ? "Ⅱ مکث" : "▶ پخش");
             }
             @Override public void onPlayerError(PlaybackException error) {
-                ultimateLastError=ultimateFriendlyError(error);stateView.setText(ultimateLastError);
-                String code=error.getErrorCodeName();
-                SourceHealth.Failure why=code.contains("DECOD")?SourceHealth.Failure.DECODING:code.contains("TIMEOUT")?SourceHealth.Failure.TIMEOUT:code.contains("PARSING")?SourceHealth.Failure.PARSING:code.contains("FORMAT")?SourceHealth.Failure.UNSUPPORTED:SourceHealth.Failure.NETWORK;
-                Throwable cause=error;
-                while(cause!=null){if(cause instanceof androidx.media3.datasource.HttpDataSource.InvalidResponseCodeException){int status=((androidx.media3.datasource.HttpDataSource.InvalidResponseCodeException)cause).responseCode;why=status==410?SourceHealth.Failure.EXPIRED:status==401||status==402||status==403?SourceHealth.Failure.ACCESS:SourceHealth.Failure.HTTP;break;}cause=cause.getCause();}
-                new UltimateDiagnostics(PlayerActivity.this).count(
-                    why==SourceHealth.Failure.ACCESS?"access":why==SourceHealth.Failure.TIMEOUT?"timeout":
-                    why==SourceHealth.Failure.DECODING||why==SourceHealth.Failure.UNSUPPORTED?"decoder":
-                    why==SourceHealth.Failure.HTTP?"http":why==SourceHealth.Failure.NETWORK?"network":"other");
-                failover(why);
+                handleFailure(error);
             }
         });
         if (pendingPosition > 0) player.seekTo(pendingPosition);
@@ -412,16 +409,17 @@ public final class PlayerActivity extends Activity {
     private boolean canSeek(){return player!=null&&PlaybackResumePolicy.canSeek(player.getDuration(),player.isCurrentMediaItemLive(),player.isCurrentMediaItemSeekable());}
     private void updateTimeline(){
         if(player==null||seekBar==null)return;
-        long position=Math.max(0,player.getCurrentPosition()),duration=player.getDuration();
+        long position=playbackPosition(),duration=player.getDuration();
+        if (player.getPlaybackState()==Player.STATE_READY && !recovery.pending()) pendingPosition=position;
         boolean finite=duration>0&&duration!=C.TIME_UNSET&&!player.isCurrentMediaItemLive();
         timelineText.setText(PlaybackResumePolicy.time(position)+" / "+(finite?PlaybackResumePolicy.time(duration):player.isCurrentMediaItemLive()?"زنده":"--:--")+"    باقی‌مانده: "+(finite?PlaybackResumePolicy.time(Math.max(0,duration-position)):"--:--")+ultimateBufferText(position));
-        boolean enabled=canSeek();
+        boolean enabled=!switching&&canSeek();
         if(!enabled&&seekBar.isFocused())playButton.requestFocus();
         seekBar.setEnabled(enabled);seekBar.setFocusable(enabled);
         if(!scrubbing)seekBar.setProgress(finite?(int)Math.min(10000,10000d*position/duration):0);
     }
     private void seekBy(long deltaMs){
-        if(!canSeek())return;
+        if(switching||!canSeek())return;
         player.seekTo(PlaybackResumePolicy.seek(player.getCurrentPosition(),deltaMs,player.getDuration()));
         updateTimeline();saveProgress();
     }
@@ -502,9 +500,10 @@ public final class PlayerActivity extends Activity {
     private void switchQualitySource(PlaybackCandidate c){
         if(c==null||!StreamDetector.isDirectMedia(c.url))return;
         if(currentCandidate!=null&&currentCandidate.url.equals(c.url))return;
-        long position=player==null?0:Math.max(0,player.getCurrentPosition());
-        boolean playing=player!=null&&player.getPlayWhenReady();
-        playbackGeneration++;switching=false;nextLoading=false;cancelNext();nextOffered=false;
+        long position=playbackPosition();
+        boolean playing=player!=null?player.getPlayWhenReady():resumePlayWhenReady;
+        cancelRecovery();nextLoading=false;cancelNext();nextOffered=false;currentReady=false;
+        getIntent().putExtra(EXTRA_URL,c.url).putExtra("ultimate_manual",c.url);
         currentCandidate=c;streamUrl=c.url;pendingPosition=position;resumePlayWhenReady=playing;failoverSession.markTried(c.url);
         if(player!=null){
             java.util.Map<String,String> headers=new java.util.LinkedHashMap<>();
@@ -553,7 +552,8 @@ public final class PlayerActivity extends Activity {
     private void saveProgress() {
         if (library == null || player == null || resumePrompt || player.isCurrentMediaItemLive() || ultimateTrailerPlayback) return;
         long duration = player.getDuration();
-        long position = player.getCurrentPosition();
+        long position = playbackPosition();
+        if (recovery.pending() && duration<=0 && compatibleDuration>0) duration=compatibleDuration;
         if(player.getPlaybackState()==Player.STATE_ENDED){library.complete(name,streamUrl,pageUrl,duration>0?duration:0);if(!ultimateKey.isEmpty())new UltimateProgressStore(this).saveForPage(ultimateKey,pageUrl==null?"":pageUrl,Math.max(0,duration),duration,true);return;}
         if(position<=0&&player.getPlaybackState()==Player.STATE_READY){library.removePlayback(streamUrl,pageUrl);return;}
         library.savePlayback(name, streamUrl, pageUrl, Math.max(0, position),
@@ -614,7 +614,7 @@ public final class PlayerActivity extends Activity {
     }
     @Override protected void onStart() {
         super.onStart();stopping=false;
-        if (player == null && StreamDetector.isHttpsUrl(streamUrl) && library != null && currentCandidate!=null) {
+        if (!playerErrorShown && player == null && StreamDetector.isHttpsUrl(streamUrl) && library != null && currentCandidate!=null) {
             // Recreate the native player at the position captured onStop, not the
             // stale resume position read once when the Activity was created.
             initPlayer();
@@ -629,12 +629,13 @@ public final class PlayerActivity extends Activity {
             resumePlayWhenReady = player.getPlayWhenReady();
             long duration = player.getDuration();
             pendingPosition = PlaybackResumePolicy.resumeAfterBackground(
-                    player.getCurrentPosition(), duration,
+                    playbackPosition(), duration,
                     player.getPlaybackState() == Player.STATE_ENDED);
             saveProgress();
             player.release();
             player = null;
         }
+        cancelRecovery();
         if (playerView != null) playerView.setPlayer(null);
         trackSelector = null;
         super.onStop();
@@ -674,23 +675,7 @@ public final class PlayerActivity extends Activity {
              +(currentCandidate!=null&&currentCandidate.url.equals(candidates.get(i).url)?" ✓":"");
         new AlertDialog.Builder(this).setOnKeyListener(this::dialogMediaKey)
             .setTitle("انتخاب منبع پخش").setItems(labels,(d,n)->{
-                PlaybackCandidate c=candidates.get(n);
-                if(!StreamDetector.isDirectMedia(c.url))return;
-                if(currentCandidate!=null&&c.url.equals(currentCandidate.url))return;
-                long position=player==null?0:Math.max(0,player.getCurrentPosition());
-                boolean playing=player!=null&&player.getPlayWhenReady();
-                playbackGeneration++;switching=false;nextLoading=false;cancelNext();nextOffered=false;
-            currentCandidate=c;streamUrl=c.url;pendingPosition=position;resumePlayWhenReady=playing;
-                failoverSession.markTried(c.url);
-                if(player!=null){
-                    java.util.Map<String,String> headers=new java.util.LinkedHashMap<>();
-                    if(StreamDetector.isHttpsUrl(c.page)){
-                        Uri uri=Uri.parse(c.page);headers.put("Referer",uri.getScheme()+"://"+uri.getEncodedAuthority()+"/");
-                    }
-                    httpFactory.setDefaultRequestProperties(headers);
-                    player.setMediaItem(mediaItem(),position);player.prepare();player.setPlayWhenReady(playing);
-                }else initPlayer();
-                revealControls();
+                switchQualitySource(candidates.get(n));
             }).setNegativeButton("لغو",null).show();
     }
     private void ultimateSkipIntro(){
@@ -738,9 +723,9 @@ public final class PlayerActivity extends Activity {
     }
     private void ultimateRebuildPlayer(){
         if(player==null||stopping||isFinishing())return;
-        pendingPosition=Math.max(0,player.getCurrentPosition());
+        pendingPosition=playbackPosition();
         resumePlayWhenReady=player.getPlayWhenReady();
-        saveProgress();cancelNext();handler.removeCallbacks(cueTicker);cueQueue.clear();
+        saveProgress();cancelRecovery();cancelNext();handler.removeCallbacks(cueTicker);cueQueue.clear();
         player.release();player=null;trackSelector=null;
         if(playerView!=null)playerView.setPlayer(null);
         initPlayer();
@@ -764,36 +749,265 @@ public final class PlayerActivity extends Activity {
         if(code.contains("HTTP"))return "سرور ویدئو درخواست را نپذیرفت؛ منبع جایگزین را امتحان کن.";
         return "خطای پخش: "+code;
     }
-    private void failover(SourceHealth.Failure reason){
-        if(switching||stopping||isFinishing())return;
-        cancelNext();if(currentCandidate!=null)SourceHealth.failed(currentCandidate.url,reason,android.os.SystemClock.elapsedRealtime());
-        long position=player==null?Math.max(0,pendingPosition):Math.max(0,player.getCurrentPosition());
-        boolean playing=player!=null?player.getPlayWhenReady():resumePlayWhenReady;
-        PlaybackCandidate next=failoverSession.nextOrdered(candidates,android.os.SystemClock.elapsedRealtime());
-        if(next==null){exhausted(reason);return;}
-        final int generation=playbackGeneration;
-        switching=true;stateView.setText("در حال بررسی منبع جایگزین…");
-        handler.postDelayed(()->{if(generation!=playbackGeneration)return;if(stopping||isFinishing()){switching=false;return;}verifier.execute(()->{
-            boolean provider=MediaProbe.providerMedia(next.url) && !FarsiPlexUrlPolicy.mediaType(next.page).isEmpty();
-            MediaProbe.Result probe=MediaProbe.inspect(next.url,provider,8000);
-            runOnUiThread(()->{if(generation!=playbackGeneration)return;switching=false;if(stopping||isFinishing())return;
-                if(!probe.valid){currentCandidate=next;failover(probe.failure);return;}
-                currentCandidate=next;streamUrl=next.url;pendingPosition=position;resumePlayWhenReady=playing;
-                if(player==null){initPlayer();return;}
-                Map<String,String> headers=new LinkedHashMap<>();if(StreamDetector.isHttpsUrl(next.page)){Uri u=Uri.parse(next.page);headers.put("Referer",u.getScheme()+"://"+u.getEncodedAuthority()+"/");}httpFactory.setDefaultRequestProperties(headers);
-                cueQueue.clear();player.setMediaItem(mediaItem(),position);player.prepare();player.setPlayWhenReady(playing);revealControls();
-            });
-        });},500);
+    private final PlaybackRecovery recovery = new PlaybackRecovery();
+    private java.util.concurrent.Future<?> pendingWork;
+    private Runnable retryTask;
+    private boolean explicitProviderTrial;
+    private boolean currentReady;
+    private final Runnable stablePlayback = () -> {
+        if (player == null || !player.isPlaying() || recovery.pending() || stopping || switching) return;
+        recovery.reset();
+        failoverSession = new SourceHealth.Session();
+        failoverSession.markTried(streamUrl);
+    };
+
+    private void cancelRecovery() {
+        playbackGeneration++;
+        handler.removeCallbacks(stablePlayback);
+        if (retryTask != null) handler.removeCallbacks(retryTask);
+        retryTask = null;
+        if (pendingWork != null) pendingWork.cancel(true);
+        pendingWork = null;
+        switching = false;
+        recovery.reset();
     }
+
+    private boolean active(int generation) {
+        return generation == playbackGeneration && !stopping && !isFinishing() && player != null && !playerErrorShown;
+    }
+
+    private boolean offline() {
+        try {
+            android.net.ConnectivityManager cm = (android.net.ConnectivityManager)
+                    getSystemService(CONNECTIVITY_SERVICE);
+            // Do not require Android's connectivity test servers to be reachable from this network.
+            return cm != null && cm.getActiveNetwork() == null;
+        } catch (RuntimeException unavailable) {
+            return false; // Some TV firmwares do not implement network state correctly.
+        }
+    }
+
+    private long playbackPosition() {
+        if (player == null) return recovery.checkpoint(pendingPosition);
+        if (player.isCurrentMediaItemLive()) return 0;
+        return recovery.checkpoint(player.getCurrentPosition());
+    }
+
+    private void handleFailure(PlaybackException error) {
+        if (switching || stopping || playerErrorShown || isFinishing() || player == null) return;
+        handler.removeCallbacks(stablePlayback);
+        cancelNext();
+        nextLoading = false;
+        nextOffered = false;
+        String code = error.getErrorCodeName();
+        int http = 0;
+        boolean tls = false, dns = false, timeout = code.contains("TIMEOUT");
+        for (Throwable cause = error; cause != null; cause = cause.getCause()) {
+            if (cause instanceof androidx.media3.datasource.HttpDataSource.InvalidResponseCodeException)
+                http = ((androidx.media3.datasource.HttpDataSource.InvalidResponseCodeException)cause).responseCode;
+            if (cause instanceof javax.net.ssl.SSLException) tls = true;
+            if (cause instanceof java.net.UnknownHostException) dns = true;
+            if (cause instanceof java.net.SocketTimeoutException) timeout = true;
+        }
+        SourceHealth.Failure why = http == 410 ? SourceHealth.Failure.EXPIRED
+                : http == 401 || http == 402 || http == 403 ? SourceHealth.Failure.ACCESS
+                : http != 0 ? SourceHealth.Failure.HTTP
+                : code.contains("DECOD") ? SourceHealth.Failure.DECODING
+                : code.contains("PARSING") ? SourceHealth.Failure.PARSING
+                : code.contains("FORMAT") ? SourceHealth.Failure.UNSUPPORTED
+                : timeout ? SourceHealth.Failure.TIMEOUT
+                : dns || tls || code.contains("NETWORK") || code.equals("ERROR_CODE_IO_UNSPECIFIED")
+                ? SourceHealth.Failure.NETWORK : SourceHealth.Failure.HTTP;
+
+        UltimateDiagnostics stats = new UltimateDiagnostics(this);
+        stats.failure(why, http, tls, dns);
+        ultimateLastError = http == 0 ? ultimateFriendlyError(error) : SourceHealth.message(why)+" (HTTP "+http+")";
+        long position = playbackPosition();
+        if (position == 0 && currentReady && pendingPosition > 0 && !player.isCurrentMediaItemLive())
+            position = pendingPosition;
+        boolean mayRefresh = !ultimateTrailerPlayback && PlaybackRecovery.provider(currentCandidate)
+                && (currentCandidate.verified || explicitProviderTrial);
+        PlaybackRecovery.Action action = recovery.failed(why, http, mayRefresh, currentReady, tls,
+                position, android.os.SystemClock.elapsedRealtime());
+        saveProgress();
+        revealControls();
+        switch (action) {
+            case RETRY: queueRetry(); break;
+            case REFRESH: refreshLink(why); break;
+            case FALLBACK: failover(why); break;
+            case STOP: exhausted(why); break;
+        }
+    }
+
+    private void queueRetry() {
+        final int generation = playbackGeneration;
+        switching = true;
+        stateView.setText("ارتباط قطع شد. در حال اتصال دوباره…");
+        retryTask = new Runnable() {
+            @Override public void run() {
+                if (!active(generation)) return;
+                if (offline()) {
+                    if (recovery.waitingForNetwork(android.os.SystemClock.elapsedRealtime())) {
+                        stateView.setText("منتظر اتصال اینترنت…");
+                        handler.postDelayed(this, 2000);
+                    } else {
+                        switching = false;
+                        retryTask = null;
+                        exhausted(SourceHealth.Failure.NETWORK);
+                    }
+                    return;
+                }
+                retryTask = null;
+                new UltimateDiagnostics(PlayerActivity.this).count("retry");
+                resumeAtCheckpoint(currentCandidate);
+            }
+        };
+        handler.postDelayed(retryTask, recovery.delay());
+    }
+
+    private void refreshLink(SourceHealth.Failure reason) {
+        final int generation = playbackGeneration;
+        final PlaybackCandidate expired = currentCandidate;
+        switching = true;
+        stateView.setText("در حال دریافت لینک تازه برای همین کیفیت…");
+        new UltimateDiagnostics(this).count("refresh");
+        pendingWork = verifier.submit(() -> {
+            FarsiPlexPlayback.Result response;
+            try {
+                response = FarsiPlexRepository.refresh(expired);
+            } catch (java.io.IOException | RuntimeException unavailable) {
+                response = FarsiPlexPlayback.unavailable("دریافت لینک تازه ممکن نشد.");
+            }
+            final FarsiPlexPlayback.Result result = response;
+            if (Thread.currentThread().isInterrupted()) return;
+            handler.post(() -> {
+                if (!active(generation)) return;
+                pendingWork = null;
+                switching = false;
+                List<PlaybackCandidate> updated = PlaybackRecovery.replace(candidates, expired, result,
+                        explicitProviderTrial);
+                PlaybackCandidate replacement = PlaybackRecovery.replacement(updated, expired);
+                if (replacement != null) {
+                    candidates = updated;
+                    resumeAtCheckpoint(replacement);
+                } else if (reason == SourceHealth.Failure.ACCESS) {
+                    exhausted(reason);
+                } else {
+                    if (!updated.isEmpty() && !result.candidates.isEmpty()) candidates = updated;
+                    failover(reason);
+                }
+            });
+        });
+    }
+
+    private void resumeAtCheckpoint(PlaybackCandidate next) {
+        if (player == null || stopping || isFinishing() || next == null) return;
+        long position = playbackPosition();
+        boolean playing = player.getPlayWhenReady();
+        boolean changed = !next.url.equals(streamUrl);
+        if (changed) currentReady = false;
+        currentCandidate = next;
+        streamUrl = next.url;
+        pendingPosition = position;
+        resumePlayWhenReady = playing;
+        switching = false;
+        failoverSession.markTried(streamUrl);
+        if (changed) {
+            Map<String,String> headers = new LinkedHashMap<>();
+            if (StreamDetector.isHttpsUrl(next.page)) {
+                Uri u = Uri.parse(next.page);
+                headers.put("Referer",u.getScheme()+"://"+u.getEncodedAuthority()+"/");
+            }
+            httpFactory.setDefaultRequestProperties(headers);
+            getIntent().putExtra(EXTRA_URL,streamUrl).putExtra("candidates",CandidateCodec.encode(candidates))
+                    .putExtra("ultimate_manual",streamUrl);
+            cueQueue.clear();
+            player.setMediaItem(mediaItem(),position);
+        } else if (!player.isCurrentMediaItemLive()) {
+            player.seekTo(position);
+        }
+        player.prepare();
+        player.setPlayWhenReady(playing);
+        revealControls();
+    }
+
+    private void failover(SourceHealth.Failure reason) {
+        if (switching || stopping || isFinishing() || playerErrorShown) return;
+        cancelNext();
+        long now = android.os.SystemClock.elapsedRealtime();
+        if (currentCandidate != null) SourceHealth.failed(currentCandidate.url, reason, now);
+        // Unverified trial links remain available only through explicit user selection.
+        List<PlaybackCandidate> alternatives = new ArrayList<>();
+        for (PlaybackCandidate c : candidates) if (c.verified) alternatives.add(c);
+        PlaybackCandidate next = failoverSession.nextOrdered(alternatives, now);
+        if (next == null) { exhausted(reason); return; }
+        final int generation = playbackGeneration;
+        switching = true;
+        stateView.setText("در حال بررسی منبع جایگزین…");
+        pendingWork = verifier.submit(() -> {
+            boolean provider = MediaProbe.providerMedia(next.url) && !FarsiPlexUrlPolicy.mediaType(next.page).isEmpty();
+            MediaProbe.Result probe = MediaProbe.inspect(next.url,provider,8000);
+            if (Thread.currentThread().isInterrupted()) return;
+            handler.post(() -> {
+                if (!active(generation)) return;
+                pendingWork = null;
+                switching = false;
+                if (!probe.valid) {
+                    SourceHealth.failed(next.url,probe.failure,android.os.SystemClock.elapsedRealtime());
+                    failover(reason);
+                    return;
+                }
+                new UltimateDiagnostics(this).count("fallback");
+                resumeAtCheckpoint(next);
+            });
+        });
+    }
+
     private void exhausted(SourceHealth.Failure failure){
-        if(playerErrorShown||isFinishing())return;playerErrorShown=true;
+        if(playerErrorShown||isFinishing()||stopping)return;
+        playerErrorShown=true;
+        boolean wasPlaying=player==null?resumePlayWhenReady:player.getPlayWhenReady();
         if(player!=null)player.pause();
-        new AlertDialog.Builder(this).setOnKeyListener(this::dialogMediaKey).setTitle("منبع قابل‌پخش باقی نمانده است")
-            .setMessage(SourceHealth.message(failure)+" همهٔ گزینه‌های مجاز این نوبت بررسی شدند (حداکثر ۳ تلاش). بعداً عنوان را دوباره باز کنید؛ ممکن است منبع نیازمند دسترسی رسمی باشد.")
-            .setPositiveButton("بازگشت",(d,w)->finish()).setOnCancelListener(d->finish()).show();
+        String message=ultimateLastError.isEmpty()?SourceHealth.message(failure):ultimateLastError;
+        AlertDialog.Builder dialog=new AlertDialog.Builder(this).setOnKeyListener(this::dialogMediaKey)
+                .setTitle("پخش متوقف شد").setMessage(message)
+                .setNegativeButton("بازگشت",(d,w)->finish()).setOnCancelListener(d->finish());
+        if(currentCandidate!=null&&(failure==SourceHealth.Failure.NETWORK||failure==SourceHealth.Failure.TIMEOUT)){
+            dialog.setPositiveButton("تلاش دوباره",(d,w)->{
+                long saved=playbackPosition();
+                cancelRecovery();
+                playerErrorShown=false;
+                pendingPosition=saved;
+                resumePlayWhenReady=wasPlaying;
+                failoverSession=new SourceHealth.Session();
+                failoverSession.markTried(currentCandidate.url);
+                if(player==null)initPlayer();
+                else {
+                    player.setPlayWhenReady(wasPlaying);
+                    player.seekTo(saved);
+                    player.prepare();
+                }
+            });
+        }
+        if(candidates.size()>1 && failure!=SourceHealth.Failure.ACCESS) {
+            dialog.setNeutralButton("انتخاب منبع دیگر",(d,w)->{
+                List<PlaybackCandidate> choices=new ArrayList<>();
+                for(PlaybackCandidate c:candidates)
+                    if(!c.url.equals(streamUrl))choices.add(c);
+                String[] labels=new String[choices.size()];
+                for(int i=0;i<choices.size();i++)labels[i]=UltimateSourceChoice.quality(choices.get(i).height);
+                new AlertDialog.Builder(this).setTitle("انتخاب منبع دیگر").setItems(labels,(sub,i)->{
+                    playerErrorShown=false;
+                    resumePlayWhenReady=wasPlaying;
+                    if(player!=null)player.setPlayWhenReady(wasPlaying);
+                    switchQualitySource(choices.get(i));
+                }).setOnCancelListener(sub->finish()).show();
+            });
+        }
+        dialog.show();
     }
     private void maybeNext(){
-        if(stopping||nextOffered||resumePrompt||nextEpisode==null||player==null||!profilePrefs.getBoolean("autoplay",true)||player.isCurrentMediaItemLive())return;
+        if(stopping||switching||recovery.pending()||nextOffered||resumePrompt||nextEpisode==null||player==null||!profilePrefs.getBoolean("autoplay",true)||player.isCurrentMediaItemLive())return;
         long duration=player.getDuration(),position=player.getCurrentPosition();
         if(duration>0&&player.getPlaybackState()==Player.STATE_ENDED&&EpisodeOrder.advancing(player.isPlaying(),player.getPlaybackState()==Player.STATE_ENDED,player.getPlayWhenReady()))showNext(false);
     }
@@ -816,12 +1030,12 @@ public final class PlayerActivity extends Activity {
     }
     @Override protected void onSaveInstanceState(Bundle state){
         super.onSaveInstanceState(state);
-        state.putLong("position",player==null?Math.max(0,pendingPosition):player.getCurrentPosition());
+        state.putLong("position",playbackPosition());
         state.putBoolean("playing",player==null?resumePlayWhenReady:player.getPlayWhenReady());
         state.putBoolean("prompt",resumePrompt);
     }
     @Override protected void onDestroy() {
-        handler.removeCallbacksAndMessages(null);verifier.shutdownNow();if(nextRepository!=null)nextRepository.close();if(nextImages!=null)nextImages.close();
+        cancelRecovery();handler.removeCallbacksAndMessages(null);verifier.shutdownNow();if(nextRepository!=null)nextRepository.close();if(nextImages!=null)nextImages.close();
         super.onDestroy();
     }
 }

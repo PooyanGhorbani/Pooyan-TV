@@ -20,7 +20,7 @@ public final class FarsiPlexRepository {
     private Document fetch(String url)throws IOException{
         return fetch(url, Jsoup.newSession(), FarsiPlexPlayback.deadline());
     }
-    private Document fetch(String url, Connection session, long deadline)throws IOException{
+    private static Document fetch(String url, Connection session, long deadline)throws IOException{
         String current=FarsiPlexUrlPolicy.normalize(FarsiPlexUrlPolicy.SITE,url);
         if(current.isEmpty())throw new IOException("آدرس خارج از FarsiPlex است.");
         for(int hop=0;hop<3;hop++){
@@ -42,6 +42,18 @@ public final class FarsiPlexRepository {
         }
         throw new IOException("هدایت‌های بیش از حد");
     }
+    /** One exact provider page only. No catalog search, unrelated sources or shared session. */
+    static FarsiPlexPlayback.Result refresh(PlaybackCandidate previous) throws IOException {
+        if (!PlaybackRecovery.provider(previous)) throw new IOException("Invalid title");
+        long deadline=FarsiPlexPlayback.deadline();
+        Connection session=Jsoup.newSession();
+        Document document=fetch(previous.page,session,deadline);
+        if (!PlaybackRecovery.samePage(previous.page,document.location()))
+            throw new IOException("Title changed");
+        if (Thread.currentThread().isInterrupted()) throw new java.io.InterruptedIOException();
+        return FarsiPlexPlayback.resolveDetailed(document,session,deadline);
+    }
+
     public void list(String kind,int page,Result callback){
         executor.execute(()->{
             List<FarsiPlexTitle> items=new ArrayList<>();String error=null;
@@ -69,6 +81,7 @@ public final class FarsiPlexRepository {
                     FarsiPlexPlayback.Result playback=FarsiPlexPlayback.resolveDetailed(document,session,deadline);
                     res.publicStream=playback.media;res.playbackError=playback.error;res.candidates.addAll(playback.candidates);
                     res.trialStreams.addAll(playback.trials);
+                    if (playback.syntheticDns) new UltimateDiagnostics(activity).count("virtual_dns");
                 }
                 CatalogMetadata.inherit(res,item);
             }catch(Exception e){error="دریافت جزئیات ممکن نشد: "+e.getMessage();}
