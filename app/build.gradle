@@ -69,6 +69,10 @@ android {
                 ['http.proxyHost','http.proxyPort','https.proxyHost','https.proxyPort'].each { k ->
                     if (System.getProperty(k)) systemProperty k, System.getProperty(k)
                 }
+                // Use the canonical Maven Central endpoint for the Android runtime on CI.
+                if (System.getenv('GITHUB_ACTIONS') == 'true') {
+                    systemProperty 'robolectric.dependency.repo.url', 'https://repo.maven.apache.org/maven2'
+                }
                 if (System.getenv('ROBOLECTRIC_OFFLINE_DIR')) {
                     systemProperty 'robolectric.offline', 'true'
                     systemProperty 'robolectric.dependency.dir', System.getenv('ROBOLECTRIC_OFFLINE_DIR')
