@@ -27,7 +27,8 @@ public class UpgradeCompatibilityTest {
     }
 
     @Test public void playbackHistoryRetainsTitleAndPositionWithoutTemporaryLink() {
-        LibraryStore lib = new LibraryStore(ApplicationProvider.getApplicationContext());
+        Context context = ApplicationProvider.getApplicationContext();
+        LibraryStore lib = new LibraryStore(context);
         String page="https://farsiplex.com/movie/fixture/";
         String url="https://pl.farsiplex.buzz/movies/fixture.720.mp4?md5=fixture";
         lib.savePlayback("Fixture", url, page, 123000L, 900000L);
