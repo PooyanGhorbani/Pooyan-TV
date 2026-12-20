@@ -70,7 +70,12 @@ jobs:
             echo '::warning::No persistent preview key: this APK cannot upgrade an installed preview in place.'
           fi
       - name: JVM unit tests (incl. Robolectric D-pad / focus tests)
+        env:
+          POOYAN_PLAYER_CHECK: ${{ github.ref == 'refs/heads/fix/pooyan-tv-0.9.2-playback' && github.event.created && '1' || '0' }}
         run: ./gradlew --no-daemon --stacktrace testDebugUnitTest
+      - name: Show public playback diagnostic without media URLs
+        if: github.ref == 'refs/heads/fix/pooyan-tv-0.9.2-playback' && github.event.created
+        run: grep -E '^(episode |movie |player http=|range valid=|catalog )' app/build/test-results/testDebugUnitTest/*LivePlayerShapeTest.xml || true
       - name: Android lint
         run: ./gradlew --no-daemon --stacktrace lintDebug
       - name: Assemble debug APK
