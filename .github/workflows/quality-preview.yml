@@ -1,0 +1,49 @@
+name: Build Pooyan TV Quality Preview
+on:
+  push:
+    branches:
+      - feature/pooyan-tv-quality-selection
+    paths:
+      - 'app/**'
+      - '.github/workflows/quality-preview.yml'
+      - 'build.gradle'
+      - 'settings.gradle'
+      - 'gradle.properties'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: pooyan-quality-preview-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: platform-tools
+      - run: yes | sdkmanager --licenses >/dev/null || true
+      - run: sdkmanager "platforms;android-35" "build-tools;35.0.0"
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+      - name: Build APKs, unit tests and lint
+        run: gradle --no-daemon --stacktrace assembleDebug assembleRelease testDebugUnitTest lintDebug lintRelease
+      - name: Package APKs and checksums
+        run: |
+          mkdir -p quality-preview
+          cp app/build/outputs/apk/debug/app-debug.apk quality-preview/Pooyan-TV-quality-preview-debug.apk
+          cp app/build/outputs/apk/release/app-release-unsigned.apk quality-preview/Pooyan-TV-quality-preview-release-unsigned.apk
+          (cd quality-preview && sha256sum *.apk > SHA256SUMS.txt)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Pooyan-TV-Quality-Preview
+          path: quality-preview/*
+          if-no-files-found: error
+          retention-days: 30

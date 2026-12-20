@@ -6,6 +6,8 @@ import org.jsoup.nodes.Element;
 import org.json.JSONObject;
 import java.net.URI;
 import java.util.HashMap;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Map;
 import java.util.regex.Pattern;
 import java.util.regex.Matcher;
@@ -15,7 +17,9 @@ public final class FarsiPlexPlayback {
  private FarsiPlexPlayback(){}
  public static final class Result {
   public final String media,error;
-  Result(String media,String error){this.media=media;this.error=error;}
+  public final List<PlaybackCandidate> candidates;
+  Result(String media,String error){this(media,error,new ArrayList<>());}
+  Result(String media,String error,List<PlaybackCandidate> candidates){this.media=media;this.error=error;this.candidates=candidates;}
  }
  interface Fetcher { Reply fetch(String url,boolean post,String id,Map<String,String> cookies)throws Exception; }
  static final class Reply {
@@ -65,14 +69,29 @@ public final class FarsiPlexPlayback {
     }
     if(end<0)continue;
     JSONObject config=new JSONObject(html.substring(begin,end));
-    String media=config.optString("file","");
-    URI target=new URI(media);
-    if("https".equals(target.getScheme())&&"pl.farsiplex.buzz".equals(target.getHost())&&target.getPort()==-1&&target.getUserInfo()==null&&probe.test(media))return new Result(media,"");
+    List<PlaybackCandidate> candidates=new ArrayList<>();
+    org.json.JSONArray sources=config.optJSONArray("sources");
+    if(sources!=null)for(int si=0;si<sources.length();si++){
+     JSONObject source=sources.optJSONObject(si);if(source!=null)addCandidate(candidates,source.optString("file",""),source.optString("label",""),r.url,probe);
+    }
+    addCandidate(candidates,config.optString("file",""),"",r.url,probe);
+    if(!candidates.isEmpty())return new Result(candidates.get(0).url,"",candidates);
    }
   }catch(java.net.SocketTimeoutException e){return unavailable("مهلت دریافت منبع پخش تمام شد؛ دوباره تلاش کنید.");}
   catch(java.io.IOException e){return unavailable("ارتباط با سرور پخش برقرار نشد؛ دوباره تلاش کنید.");}
   catch(Exception e){return unavailable("اطلاعات پلیر سایت قابل خواندن نیست؛ لینک پخش ساخته یا حدس زده نمی‌شود.");}
   return unavailable("منبع عمومی قابل‌پخش تأیید نشد؛ ممکن است لینک منقضی شده یا نیازمند دسترسی رسمی باشد.");
+ }
+ private static void addCandidate(List<PlaybackCandidate> out,String media,String label,String page,Predicate<String> probe){
+  if(media==null||media.isEmpty()||out.stream().anyMatch(c->c.url.equals(media)))return;
+  try{
+   URI target=new URI(media);
+   if(!"https".equals(target.getScheme())||!"pl.farsiplex.buzz".equals(target.getHost())||target.getPort()!=-1||target.getUserInfo()!=null||!probe.test(media))return;
+   int height=0;
+   Matcher hm=Pattern.compile("(?i)(2160|1440|1080|720|576|480|360)").matcher(label+" "+target.getPath());
+   if(hm.find())height=Integer.parseInt(hm.group(1));
+   out.add(new PlaybackCandidate(media,page,height,true));
+  }catch(Exception ignored){}
  }
  private static String httpError(int code){
   if(code==401||code==402||code==403)return "سایت دسترسی عمومی به پخش را نپذیرفت (HTTP "+code+")؛ ورود یا اشتراک را در سایت رسمی بررسی کنید.";
