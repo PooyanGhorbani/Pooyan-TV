@@ -44,41 +44,36 @@ def get(opener, path, body=None, ref=SITE + '/'):
         return r.read(1800000).decode('utf-8', 'replace')
 
 
-def shape(label, body):
-    doc = Elements(body)
-    print(label, 'heights', sorted(set(HEIGHT.findall(body))), 'MP4 refs', body.count('.mp4'),
-          'frames', len(doc.find('iframe')), 'data', sorted(set(
-              k for _, d in doc.tags for k in d if re.fullmatch(r'data-(?:quality|level|height|res|src|file)[0-9]*', k))))
-    for m in list(re.finditer(r'\b(?:var|const|let)\s+jw\s*=\s*(?=\{)', body))[:2]:
-        try:
-            config, size = json.JSONDecoder().raw_decode(body[m.end():])
-        except ValueError:
-            print('non-JSON config')
-            continue
-        for k in ('file','file2'):
-            raw=config.get(k,'')
-            describe(k,raw)
-        js = ' '.join(x for x in body.splitlines() if 'jw.' in x or 'location.' in x)
-        print('markers',sorted(set(re.findall(r'(?:URLSearchParams|[Pp]arameter|location.search|jw.file2?|location.href|source|[Rr]eplace|getQuery|[Pp]aram|decodeURIComponent|[Ss]ource)',js))))
+class NoRedirect(web.HTTPRedirectHandler):
+    def redirect_request(self, *args):
+        return None
 
 
-def describe(k,raw):
+def media(raw):
+    import ipaddress
+    import socket
     u=urls.urlsplit(raw)
-    host = u.hostname or 'relative'
-    if not re.fullmatch(r'[a-z0-9.-]{1,60}',host):
+    if u.scheme!='https' or u.netloc!='cdn2.farsiland.com' or not re.fullmatch(r'/(?:movies|series)/[a-zA-Z0-9._/-]+\.mp4',u.path) or '..' in u.path:
+        print('source outside allowed site')
         return
-    print('source',k, 'host',host, 'https',u.scheme=='https', 'path components', len(u.path.split('/')),
-          'location', [part for part in ('movies','series','480','720','1080','.new.','.mp4') if part in u.path],
-          'query fields', [n for n in ('md5','expires','token','key') if n in urls.parse_qs(u.query)],
-          'match group',group(raw,links),'base group',group(HEIGHT.sub('#', u.path),paths))
+    try:
+        if not all(ipaddress.ip_address(a[4][0]).is_global for a in socket.getaddrinfo(u.netloc,443)):
+            print('source private address')
+            return
+        req=web.Request(raw,headers={'Range':'bytes=0-4095', 'Referer':SITE+'/', 'Accept-Encoding':'identity'})
+        with web.build_opener(NoRedirect).open(req,timeout=10) as r:
+            part=r.read(4096)
+            total=r.headers.get('Content-Range','').split('/')[-1] or r.headers.get('Content-Length','')
+            print('source check',HEIGHT.findall(u.path),r.status,'mp4',part[4:8]==b'ftyp',
+                  'size',int(total) if total.isdecimal() else 0)
+    except web.HTTPError as e:
+        target=urls.urlsplit(e.headers.get('Location',''))
+        print('source check',HEIGHT.findall(u.path),e.code,'redirect to known player',
+              target.netloc in ['pl.farsiplex.buzz','pl.farsiland.buzz','cdn2.farsiland.com'],
+              'quality',HEIGHT.findall(target.path),'host',target.netloc if re.fullmatch('[a-z0-9.-]{1,60}',target.netloc) else '-')
+    except Exception as e:
+        print('source check',HEIGHT.findall(u.path),type(e).__name__,type(getattr(e,'reason',None)).__name__)
 
-
-def group(v,items):
-    if v not in items:items.append(v)
-    return items.index(v)+1
-
-
-links,paths=[],[]
 
 def sample(label, path):
     op = session()
@@ -87,7 +82,6 @@ def sample(label, path):
     forms = [d for d in doc.find('form') if (d.get('id') or '').startswith('watch-')
              and urls.urljoin(SITE, d.get('action') or '') == SITE+'/play/']
     print(label, 'watch forms', len(forms))
-    shape('detail', page)
     if not forms:
         return
     form = re.search(r'<form\b[^>]*\bid=["\']'+re.escape(forms[0]['id'])+r'["\'][^>]*>(.*?)</form>', page, re.S|re.I)
@@ -97,34 +91,19 @@ def sample(label, path):
     if not re.fullmatch('[0-9]{1,9}', field['value']):
         return
     play = get(op, '/play/', urls.urlencode({'id':field['value']}).encode(), SITE+path)
-    shape('play', play)
     frames = [urls.urljoin(SITE, f.get('src') or f.get('data-src') or '') for f in Elements(play).find('iframe')]
     approved = [u for u in frames if re.fullmatch(r'https://farsiplex\.com/jwplayer/?(?:\?.*)?', u)]
     print(label, 'published players', len(approved), 'distinct',len(set(approved)))
     for url in list(dict.fromkeys(approved))[:4]:
         params=urls.parse_qs(urls.urlsplit(url).query)
         src=params.get('source',[''])[0]
-        describe('iframe',src)
-        print('source type',params.get('type')==['mp4'],'id matches',params.get('id')==[field['value']])
-        req=web.Request(url,headers={'Referer':SITE+'/'})
-        with op.open(req,timeout=10) as r:
-            print('source cache',[(h,r.headers.get(h)) for h in ('Age','CF-Cache-Status','X-Cache','X-LiteSpeed-Cache') if r.headers.get(h,'') in ['HIT','MISS','hit','miss','BYPASS','DYNAMIC'] or r.headers.get(h,'').isdigit()])
-            shape('embed',r.read(1000000).decode('utf-8','replace'))
-
-
-def movie():
-    for path in ['/movie/', '/?s=Khaneye+Arousak', '/?s='+urls.quote('خانه عروسک')]:
-        for tag in Elements(get(session(), path)).find('a'):
-            p = urls.urlsplit(urls.urljoin(SITE, tag.get('href') or ''))
-            if p.netloc == 'farsiplex.com' and re.fullmatch(r'/movie/kh[a-z-]*ar(?:oo|ou|u)sak[a-z0-9-]*/?', p.path):
-                print('matched movie', p.path)
-                return p.path
-    return ''
+        if params.get('type')==['mp4'] and params.get('id')==[field['value']]:
+            media(src)
 
 
 for label in ['movie', 'episode']:
     try:
-        path = movie() if label == 'movie' else '/episode/meymoone-mast-ep01/'
+        path = '/movie/khaneye-arousak/' if label == 'movie' else '/episode/meymoone-mast-ep01/'
         if path:
             sample(label, path)
         else:
