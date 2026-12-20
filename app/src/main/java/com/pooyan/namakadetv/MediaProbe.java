@@ -12,6 +12,7 @@ public final class MediaProbe {
         if(!StreamDetector.isDirectMedia(url))return new Result(false,SourceHealth.Failure.UNSUPPORTED);
         HttpURLConnection c=null;
         try{
+            NetworkGuard.requirePublicUrl(url);
             c=(HttpURLConnection)new URL(url).openConnection();
             c.setConnectTimeout(5000);c.setReadTimeout(5000);c.setInstanceFollowRedirects(false);
             c.setRequestProperty("Range","bytes=0-4095");

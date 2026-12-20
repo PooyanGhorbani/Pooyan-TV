@@ -14,7 +14,8 @@ public final class PlaybackResumePolicy {
  public static boolean completed(long position,long duration){
   return duration>0&&position>0&&(position>=duration*0.97||(duration>=120000&&position>=duration-30000));
  }
- public static long resumeAfterBackground(long position,long duration,boolean ended){
+ public static boolean completed(long position,long duration,int percent){return duration>0&&position>=duration*(Math.max(90,Math.min(99,percent))/100d);}
+    public static long resumeAfterBackground(long position,long duration,boolean ended){
   if(ended)return 0;long safe=Math.max(0,position);
   return duration>0&&duration<Long.MAX_VALUE?Math.min(safe,duration):safe;
  }

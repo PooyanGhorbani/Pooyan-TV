@@ -1,9 +1,9 @@
-name: Pooyan TV v0.8.8 Cinema Stability Preview
+name: Pooyan TV v0.8.9 Cinema Stability Preview
 
 on:
   push:
     branches:
-      - ui/cinema-clean-v088
+      - ui/remote-focus-v089
 permissions:
   contents: read
 
@@ -55,10 +55,10 @@ jobs:
           set -euo pipefail
           apk=app/build/outputs/apk/debug/app-debug.apk
           test -s "$apk"
-          "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging "$apk" | grep -F "package: name='com.pooyan.namakadetv.dev083catalog' versionCode='53' versionName='0.8.8'"
+          "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging "$apk" | grep -F "package: name='com.pooyan.namakadetv.dev083catalog' versionCode='54' versionName='0.8.9'"
           mkdir -p dist
-          cp "$apk" dist/Pooyan-TV-v0.8.8-preview.apk
-          (cd dist && sha256sum Pooyan-TV-v0.8.8-preview.apk > SHA256SUMS.txt)
+          cp "$apk" dist/Pooyan-TV-v0.8.9-preview.apk
+          (cd dist && sha256sum Pooyan-TV-v0.8.9-preview.apk > SHA256SUMS.txt)
           cat dist/SHA256SUMS.txt
       - name: Verify the preview signing certificate for publishable artifacts
         if: ${{ steps.key.outputs.persistent == 'true' }}
@@ -79,7 +79,7 @@ jobs:
           printf '%s\n' "$actual" > dist/SIGNING_CERT_SHA256.txt
       - uses: actions/upload-artifact@v4
         with:
-          name: Pooyan-TV-v0.8.8-Cinema-Clean-APK
+          name: Pooyan-TV-v0.8.9-Cinema-Clean-APK
           path: dist/*
           retention-days: 30
           if-no-files-found: error

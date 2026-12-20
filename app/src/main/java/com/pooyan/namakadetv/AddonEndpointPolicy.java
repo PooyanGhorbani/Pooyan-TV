@@ -16,15 +16,8 @@ public final class AddonEndpointPolicy {
             if (!"https".equalsIgnoreCase(uri.getScheme()) || uri.getHost() == null
                     || uri.getRawUserInfo() != null || uri.getRawQuery() != null
                     || uri.getRawFragment() != null || (uri.getPort() != -1 && uri.getPort() != 443)) return false;
-            String host = uri.getHost().toLowerCase(Locale.ROOT);
-            if (host.equals("localhost") || host.endsWith(".local") || host.endsWith(".internal")
-                    || host.equals("0.0.0.0") || host.equals("127.0.0.1")
-                    || host.startsWith("127.") || host.startsWith("10.")
-                    || host.startsWith("192.168.") || host.startsWith("169.254.")
-                    || host.startsWith("172.16.") || host.startsWith("172.17.")
-                    || host.startsWith("172.18.") || host.startsWith("172.19.")
-                    || host.startsWith("172.2") || host.startsWith("172.30.")
-                    || host.startsWith("172.31.")) return false;
+            // Literals in every notation (IPv4 decimal/hex/octal, IPv6, mapped) and private-network names.
+            if (!NetworkAddressPolicy.isPublicHost(uri.getHost())) return false;
             String path = uri.getRawPath();
             return path != null && path.endsWith("/manifest.json") && !path.contains("..")
                     && !path.toLowerCase(Locale.ROOT).contains("%2f") && !path.contains("\\");

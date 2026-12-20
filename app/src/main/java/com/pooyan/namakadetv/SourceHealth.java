@@ -31,6 +31,7 @@ public final class SourceHealth {
     }
     return null;
    }
+   public PlaybackCandidate manual(PlaybackCandidate c){if(c==null||!StreamDetector.isDirectMedia(c.url))return null;tried.add(c.url);attempts++;return c;}
    public void markTried(String url){if(url!=null&&!url.isEmpty())tried.add(url);}
    public int attempts(){return attempts;}
  }

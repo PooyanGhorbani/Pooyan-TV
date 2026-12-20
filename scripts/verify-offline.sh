@@ -1,9 +1,11 @@
 #!/bin/sh
 set -eu
+# LEGACY (pre-Gradle) smoke check, kept for reference. Its source list has drifted from the app;
+# the maintained suite is `./gradlew testDebugUnitTest lintDebug` (see .github/workflows/ci.yml).
 cd "$(dirname "$0")/.."
 TMP="$(mktemp -d)"
 trap 'rm -rf "$TMP"' EXIT
-javac -d "$TMP" \
+javac -encoding UTF-8 -d "$TMP" \
  app/src/main/java/com/pooyan/namakadetv/StreamDetector.java \
  app/src/main/java/com/pooyan/namakadetv/PlaybackResumePolicy.java \
  app/src/main/java/com/pooyan/namakadetv/FarsiPlexUrlPolicy.java \
@@ -12,6 +14,9 @@ javac -d "$TMP" \
  app/src/main/java/com/pooyan/namakadetv/SearchPolicy.java \
  app/src/main/java/com/pooyan/namakadetv/CatalogIdentity.java \
  app/src/main/java/com/pooyan/namakadetv/CatalogMerge.java \
+ app/src/main/java/com/pooyan/namakadetv/UltimateIdentity.java \
+ app/src/main/java/com/pooyan/namakadetv/NetworkAddressPolicy.java \
+ app/src/main/java/com/pooyan/namakadetv/SourceHealth.java \
  app/src/main/java/com/pooyan/namakadetv/ImageUrlPolicy.java \
  app/src/main/java/com/pooyan/namakadetv/PosterPolicy.java \
  app/src/main/java/com/pooyan/namakadetv/TvPosterFocusPolicy.java \
@@ -19,7 +24,7 @@ javac -d "$TMP" \
  tests/StreamDetectorTest.java tests/PlaybackResumePolicyTest.java \
  tests/FarsiPlexUrlPolicyTest.java tests/PosterPolicyTest.java \
  tests/TvPosterFocusPolicyTest.java tests/AiResolverUrlPolicyTest.java \
- tests/CatalogMergeSmokeTest.java tests/ImagePolicySmokeTest.java
+ tests/CatalogMergeSmokeTest.java tests/ImagePolicySmokeTest.java tests/V091OfflineRegression.java
 java -cp "$TMP" StreamDetectorTest
 java -cp "$TMP" PlaybackResumePolicyTest
 java -cp "$TMP" FarsiPlexUrlPolicyTest
@@ -28,8 +33,9 @@ java -cp "$TMP" TvPosterFocusPolicyTest
 java -cp "$TMP" AiResolverUrlPolicyTest
 java -cp "$TMP" CatalogMergeSmokeTest
 java -cp "$TMP" ImagePolicySmokeTest
+java -cp "$TMP" V091OfflineRegression
 python3 scripts/check-symbols.py
-javac -d "$TMP" tools/JavaParseCheck.java
+javac -encoding UTF-8 -d "$TMP" tools/JavaParseCheck.java
 java -cp "$TMP" JavaParseCheck app/src/main/java
 python3 - <<'PYSOURCECHECK'
 from pathlib import Path
@@ -44,8 +50,8 @@ assert 'source.list(' in main and 'source.detail(' in main and 'source.search(' 
 assert 'TvPosterFocusPolicy' in main and 'requestFocus' in main
 assert 'FarsiPlexPlayback.resolveDetailed' in sources
 assert 'PlayerActivity.EXTRA_URL' in main
-assert "versionName '0.6.0'" in gradle
-assert "applicationIdSuffix '.preview060'" in gradle
+assert "versionName '0.9.1'" in gradle
+assert "applicationIdSuffix '.dev083catalog'" in gradle
 assert 'sk-proj-' not in sources and 'DEEPSEEK_API_KEY' not in sources
 assert 'AiResolverClient' in main and 'resolveWithAI' in main
 assert 'bringToFront()' not in main, 'Focus must never reorder poster children'

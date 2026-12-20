@@ -50,7 +50,7 @@ public final class BackupActivity extends Activity {
                 }else{
                     ByteArrayOutputStream buf=new ByteArrayOutputStream();
                     try(InputStream in=getContentResolver().openInputStream(uri)){if(in==null)throw new IllegalStateException("فایل قابل خواندن نیست");
-                        byte[] b=new byte[4096];int n;while((n=in.read(b))!=-1){if(buf.size()+n>600000)throw new IllegalStateException("فایل بیش از حد بزرگ است");buf.write(b,0,n);}}
+                        byte[] b=new byte[4096];int n;while((n=in.read(b))!=-1){if(buf.size()+n>FamilyBackup.MAX_BYTES)throw new IllegalStateException("فایل بیش از حد بزرگ است");buf.write(b,0,n);}}
                     int count=FamilyBackup.importAll(this,buf.toString("UTF-8"));info(count+" پروفایل بازیابی شد. برنامه را دوباره باز کن.");
                 }
             }catch(Exception ex){info("عملیات انجام نشد: "+ex.getMessage());}

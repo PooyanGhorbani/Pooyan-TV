@@ -39,11 +39,7 @@ final class MovielandCatalog {
         return path.isEmpty() ? "" : "episode";
     }
 
-    static boolean posterAllowed(URI uri) {
-        return ("image.movieland.af".equals(uri.getHost()) || "cdn1.movieland.af".equals(uri.getHost()))
-                && uri.getRawPath() != null && uri.getRawPath().matches("/images/\\d{4}/[a-zA-Z0-9._-]+\\.(?:jpg|jpeg|png|webp)")
-                && uri.getRawQuery() == null;
-    }
+    static boolean posterAllowed(URI uri) { return ImageUrlPolicy.movielandPosterAllowed(uri); }
 
     private static String poster(String raw) {
         try {

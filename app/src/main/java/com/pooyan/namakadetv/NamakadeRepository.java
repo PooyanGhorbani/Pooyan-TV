@@ -65,7 +65,7 @@ public final class NamakadeRepository {
             FarsiPlexTitle title=item;String error=null;
             try{
                 title=NamakadeCatalog.details(fetch(item.url).outerHtml(),item.url,item.kind);
-                if(title.poster.isEmpty())title.poster=item.poster;
+                CatalogMetadata.inherit(title,item);
                 if(!title.publicStream.isEmpty()&&!MediaProbe.valid(title.publicStream)){
                     title.publicStream="";title.playbackError="سرور پخش، رسانهٔ قابل‌خواندن ارائه نکرد؛ ممکن است لینک منقضی یا دسترسی محدود باشد.";
                 }

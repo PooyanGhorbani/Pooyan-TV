@@ -62,8 +62,7 @@ public final class FarsiPlexRepository {
                     FarsiPlexPlayback.Result playback=FarsiPlexPlayback.resolveDetailed(document);
                     res.publicStream=playback.media;res.playbackError=playback.error;
                 }
-                if(res.poster.isEmpty())res.poster=item.poster;
-                if(res.year.isEmpty())res.year=item.year;
+                CatalogMetadata.inherit(res,item);
             }catch(Exception e){error="دریافت جزئیات ممکن نشد: "+e.getMessage();}
             FarsiPlexTitle result=res;String msg=error;
             activity.runOnUiThread(()->callback.receive(result,msg));

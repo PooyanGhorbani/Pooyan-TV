@@ -34,6 +34,7 @@ public final class FarsiPlexParser {
                 Matcher match=YEAR.matcher(parent.text());if(match.find())title.year=match.group();
                 Element p=parent.selectFirst("p");if(p!=null)title.description=truncate(p.text(),290);
             }
+            CatalogMetadata.card(title,link.closest(".movie,.item,.tvshow,article")==null?parent:link.closest(".movie,.item,.tvshow,article"));
             results.add(title);
             if(results.size()>=90)break;
         }
@@ -52,7 +53,7 @@ public final class FarsiPlexParser {
         if(title.isEmpty())title=slugLabel(trusted);
         FarsiPlexTitle t=new FarsiPlexTitle(trusted,kind,title);
         PublicTitleMetadata.Details meta=PublicTitleMetadata.from(d);
-        t.rating=meta.rating;t.cast=meta.cast;t.runtime=meta.runtime;
+        CatalogMetadata.details(t,meta);
         for(Element alias:d.select("meta[property=og:title],meta[name=title],.original-title")){
             String text=alias.hasAttr("content")?alias.attr("content"):alias.text();if(!text.isEmpty()&&!text.equals(title))t.aliases.add(text);
         }
@@ -81,7 +82,7 @@ public final class FarsiPlexParser {
             Element first=d.selectFirst("article p, .entry-content p, .description p");
             if(first!=null)t.description=truncate(first.text(),780);
         }
-        Matcher y=YEAR.matcher(d.text());if(y.find())t.year=y.group();
+        if(t.year.isEmpty()){Element date=d.selectFirst("[itemprop=datePublished],.release-year,.year");if(date!=null){Matcher y=YEAR.matcher(date.hasAttr("content")?date.attr("content"):date.text());if(y.find())t.year=y.group();}}
         Element genre=d.selectFirst("a[href*=genres/]");if(genre!=null)t.genre=genre.text();
         if("series".equals(kind)) {
             Set<String> seen=new HashSet<>();

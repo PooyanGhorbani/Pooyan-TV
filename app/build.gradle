@@ -5,6 +5,8 @@ plugins {
 android {
     namespace 'com.pooyan.namakadetv'
     compileSdk 35
+    // Pinned so local, CI and release builds use the same toolchain.
+    buildToolsVersion '35.0.0'
     buildFeatures { buildConfig true }
     // Do not check release signing keys into the repository.
     signingConfigs {
@@ -31,8 +33,8 @@ android {
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
         minSdk 23
         targetSdk 35
-        versionCode 53
-        versionName '0.8.8'
+        versionCode 56
+        versionName '0.9.1'
     }
 
     buildTypes {
@@ -50,6 +52,24 @@ android {
         }
     }
 
+    testOptions {
+        unitTests {
+            includeAndroidResources = true
+            returnDefaultValues = true
+            all {
+                maxHeapSize = '768m'
+                // Let Robolectric reach Maven Central through the build machine's proxy, if any.
+                ['http.proxyHost','http.proxyPort','https.proxyHost','https.proxyPort'].each { k ->
+                    if (System.getProperty(k)) systemProperty k, System.getProperty(k)
+                }
+                if (System.getenv('ROBOLECTRIC_OFFLINE_DIR')) {
+                    systemProperty 'robolectric.offline', 'true'
+                    systemProperty 'robolectric.dependency.dir', System.getenv('ROBOLECTRIC_OFFLINE_DIR')
+                }
+            }
+        }
+    }
+
     compileOptions {
         coreLibraryDesugaringEnabled true
         sourceCompatibility JavaVersion.VERSION_17
@@ -62,6 +82,8 @@ dependencies {
     implementation 'org.jsoup:jsoup:1.18.3'
     testImplementation 'junit:junit:4.13.2'
     testImplementation 'org.json:json:20240303'
+    testImplementation 'org.robolectric:robolectric:4.14.1'
+    testImplementation 'androidx.test:core:1.6.1'
     androidTestImplementation 'androidx.test.ext:junit:1.2.1'
     androidTestImplementation 'androidx.test:runner:1.6.2'
     // Media3 supports progressive MP4, HLS and DASH with native TV playback.

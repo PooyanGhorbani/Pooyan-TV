@@ -28,6 +28,14 @@ public final class UltimateCollectionsStore {
         if(!names().contains(name))return false;
         return prefs.getStringSet(key(name),Collections.emptySet()).contains(UltimateIdentity.sha256(contentKey));
     }
+    public boolean contains(String name,FarsiPlexTitle t){return contains(name,UltimateIdentity.contentKey(t))||contains(name,SavedTitleStore.pageKey(t));}
+    public void set(String name,FarsiPlexTitle t,boolean included){
+        if(!names().contains(name))return;
+        Set<String> ids=new HashSet<>(prefs.getStringSet(key(name),Collections.emptySet()));
+        String a=UltimateIdentity.sha256(UltimateIdentity.contentKey(t)),b=UltimateIdentity.sha256(SavedTitleStore.pageKey(t));
+        if(included){if(ids.size()>=500&&!ids.contains(a)&&!ids.contains(b))return;ids.add(a);ids.add(b);}else{ids.remove(a);ids.remove(b);}
+        prefs.edit().putStringSet(key(name),ids).apply();
+    }
     public void set(String name,String contentKey,boolean included){
         if(!names().contains(name)||contentKey==null||contentKey.isEmpty())return;
         Set<String> ids=new HashSet<>(prefs.getStringSet(key(name),Collections.emptySet()));

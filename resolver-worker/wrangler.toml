@@ -2,8 +2,28 @@ name = "pooyan-tv-resolver"
 main = "index.mjs"
 compatibility_date = "2026-10-01"
 
-# Replace with the exact FarsiPlex-owned/authorized media CDN hostnames after approval.
-# Never use broad wildcards. Do NOT put secrets here.
+# Never put secrets here. Secrets (set with `npx wrangler secret put`):
+#   TV_ACCESS_TOKEN   (>= 24 random characters; the Worker refuses to run with a shorter one)
+#   DEEPSEEK_API_KEY  (optional; without it the DeepSeek search step is simply skipped)
 [vars]
+# Exact media CDN hostnames only, no wildcards. Merged with each source's own "mediaHosts".
 MEDIA_ALLOWED_HOSTS = "farsiplex.com,www.farsiplex.com,pl.farsiplex.buzz"
+# Requests per client per minute (in-memory, per isolate).
+RATE_LIMIT_PER_MIN = "12"
+# Paid DeepSeek searches per UTC day. 0 disables the search step completely.
+DEEPSEEK_DAILY_LIMIT = "40"
+# Optional: replace/extend the authorised sources (see docs/WORKER_SOURCES_FA.md). Example:
+# SOURCES_JSON = '[{"id":"library","pageHosts":["media.example.org"],"pathPattern":"^/title/[a-z0-9-]+/?$","mediaHosts":["cdn.example.org"],"search":false}]'
 
+# Strongest limits: enable ONE or BOTH of the bindings below (they hold across all Worker instances).
+# 1) Cloudflare Rate Limiting binding
+# [[unsafe.bindings]]
+# name = "RATE_LIMITER"
+# type = "ratelimit"
+# namespace_id = "1001"
+# simple = { limit = 30, period = 60 }
+#
+# 2) KV namespace for a best-effort shared daily budget (not an atomic global cap)
+# [[kv_namespaces]]
+# binding = "BUDGET_KV"
+# id = "<your-kv-namespace-id>"

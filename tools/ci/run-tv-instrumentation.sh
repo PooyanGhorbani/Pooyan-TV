@@ -40,7 +40,7 @@ adb -s emulator-5554 shell wm density > "$diag_dir/display-density-initial.log" 
    adb -s emulator-5554 get-state 2>&1 || true
    adb -s emulator-5554 shell getprop sys.boot_completed 2>&1 || true
    adb -s emulator-5554 shell wm size 2>&1 || true
-   adb -s emulator-5554 shell pidof com.pooyan.namakadetv.dev070 2>&1 || true
+   adb -s emulator-5554 shell pidof com.pooyan.namakadetv.dev083catalog 2>&1 || true
    ps -eo pid,ppid,stat,etime,rss,args | grep -E '[q]emu|[e]mulator' || true
    sleep 2
  done) >> "$diag_dir/adb-qemu-watch.log" 2>&1 &
@@ -63,7 +63,7 @@ set -e
 printf 'finished=%s\ngradle_exit=%s\n' "$(date --iso-8601=ns)" "$gradle_status" >> "$diag_dir/test-metadata.log"
 if [[ "$mode" == "full" || "$mode" == "logical-720" ]]; then
   mkdir -p "$diag_dir/previews"
-  adb -s emulator-5554 pull /sdcard/Android/data/com.pooyan.namakadetv.dev070/files "$diag_dir/previews/app-files" \
+  adb -s emulator-5554 pull /sdcard/Android/data/com.pooyan.namakadetv.dev083catalog/files "$diag_dir/previews/app-files" \
     > "$diag_dir/previews/pull.log" 2>&1 || true
   for image in ultimate-home.png ultimate-home-live.png ultimate-movie-details.png ultimate-detail-menu-expanded.png ultimate-series-details.png ultimate-search.png ultimate-player.png ultimate-player-unavailable.png; do
     awk -v image="$image" '

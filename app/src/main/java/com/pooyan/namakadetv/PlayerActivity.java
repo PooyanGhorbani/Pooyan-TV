@@ -128,16 +128,18 @@ public final class PlayerActivity extends Activity {
         ultimateSeriesKey=getIntent().getStringExtra("ultimate_series_key");if(ultimateSeriesKey==null)ultimateSeriesKey="";
         ultimateManual=getIntent().getStringExtra("ultimate_manual");if(ultimateManual==null)ultimateManual="";
         candidates=CandidateCodec.decode(getIntent().getStringExtra("candidates"));
+        if(!ultimateManual.isEmpty()&&StreamDetector.isDirectMedia(ultimateManual)&&candidates.stream().noneMatch(c->c.url.equals(ultimateManual)))candidates.add(0,new PlaybackCandidate(ultimateManual,pageUrl,0,false));
         candidates=UltimateSourceChoice.rank(candidates,UltimateIdentity.sourceFingerprint(ultimateManual),
             new UltimateSourceStore(this).lastGood(ultimateKey),1080);
+        if(!ultimateManual.isEmpty())for(int i=0;i<candidates.size();i++)if(ultimateManual.equals(candidates.get(i).url)){PlaybackCandidate manual=candidates.remove(i);candidates.add(0,manual);break;}
         if(candidates.isEmpty())candidates.add(new PlaybackCandidate(streamUrl,pageUrl,0,false));
-        currentCandidate=failoverSession.nextOrdered(candidates,android.os.SystemClock.elapsedRealtime());
+        currentCandidate=!ultimateManual.isEmpty()&&ultimateManual.equals(candidates.get(0).url)?failoverSession.manual(candidates.get(0)):failoverSession.nextOrdered(candidates,android.os.SystemClock.elapsedRealtime());
         if(currentCandidate!=null)streamUrl=currentCandidate.url;
-        episodeContext=EpisodeOrder.decode(getIntent().getStringExtra("episodes"));
+        episodeContext=EpisodeOrder.decode(getIntent().getStringExtra("episodes"),StremioAddonRepository.configuredManifest(this));
         nextEpisode=EpisodeOrder.next(episodeContext,pageUrl);
         nextRepository=new UnifiedRepository(this);nextImages=new CatalogImages(this);
         pendingPosition = state==null?library.getResumePosition(streamUrl,pageUrl):state.getLong("position",0);
-        if(state==null&&!ultimateKey.isEmpty()){
+        if(state==null&&pendingPosition<=0&&!ultimateKey.isEmpty()&&!library.forgotten(pageUrl,streamUrl)){
             UltimateProgressStore.Progress saved=new UltimateProgressStore(this).get(ultimateKey);
             if(saved!=null&&!saved.complete&&saved.position>0)pendingPosition=saved.position;
         }
@@ -350,15 +352,14 @@ public final class PlayerActivity extends Activity {
             @Override public void onPlaybackStateChanged(int state) {
                 if (state == Player.STATE_BUFFERING) stateView.setText("در حال بارگذاری ویدئو…");
                 else if (state == Player.STATE_READY) {
-                    if(!ultimateKey.isEmpty()&&currentCandidate!=null&&
-                        !currentCandidate.url.equals(ultimateLastReady)){
+                    long duration=player.getDuration();
+                    if(compatibleDuration>0&&duration>0&&Math.abs(duration-compatibleDuration)>Math.max(60000,compatibleDuration/20)){failover(SourceHealth.Failure.INCOMPATIBLE);return;}
+                    if(duration>0)compatibleDuration=duration;
+                    if(!ultimateKey.isEmpty()&&currentCandidate!=null&&!currentCandidate.url.equals(ultimateLastReady)){
                         new UltimateSourceStore(PlayerActivity.this).success(ultimateKey,currentCandidate.url);
                         new UltimateDiagnostics(PlayerActivity.this).count("success");
                         ultimateLastReady=currentCandidate.url;
                     }
-                    long duration=player.getDuration();
-                    if(compatibleDuration>0&&duration>0&&Math.abs(duration-compatibleDuration)>Math.max(60000,compatibleDuration/20)){failover(SourceHealth.Failure.INCOMPATIBLE);return;}
-                    if(duration>0)compatibleDuration=duration;
                     stateView.setText("پخش آماده است"+ultimateVerifiedFormat()+" · جهت چپ/راست: جابه‌جایی ۱۰ ثانیه");
                 }
                 else if (state == Player.STATE_ENDED) { stateView.setText("پخش تمام شد"); saveProgress(); }
@@ -527,12 +528,12 @@ public final class PlayerActivity extends Activity {
         if (library == null || player == null || resumePrompt || player.isCurrentMediaItemLive() || ultimateTrailerPlayback) return;
         long duration = player.getDuration();
         long position = player.getCurrentPosition();
-        if(player.getPlaybackState()==Player.STATE_ENDED){library.complete(name,streamUrl,pageUrl,duration>0?duration:0);if(!ultimateKey.isEmpty())new UltimateProgressStore(this).save(ultimateKey,Math.max(0,duration),duration,true);return;}
+        if(player.getPlaybackState()==Player.STATE_ENDED){library.complete(name,streamUrl,pageUrl,duration>0?duration:0);if(!ultimateKey.isEmpty())new UltimateProgressStore(this).saveForPage(ultimateKey,pageUrl==null?"":pageUrl,Math.max(0,duration),duration,true);return;}
         if(position<=0&&player.getPlaybackState()==Player.STATE_READY){library.removePlayback(streamUrl,pageUrl);return;}
         library.savePlayback(name, streamUrl, pageUrl, Math.max(0, position),
                 duration > 0 && duration != C.TIME_UNSET ? duration : 0);
-        if(!ultimateKey.isEmpty())new UltimateProgressStore(this).save(ultimateKey,position,duration,
-            PlaybackResumePolicy.completed(position,duration));
+        if(!ultimateKey.isEmpty())new UltimateProgressStore(this).saveForPage(ultimateKey,pageUrl==null?"":pageUrl,position,duration,
+            library.isComplete(position,duration));
     }
 
     @Override public boolean dispatchKeyEvent(KeyEvent e) {
@@ -652,7 +653,8 @@ public final class PlayerActivity extends Activity {
                 if(currentCandidate!=null&&c.url.equals(currentCandidate.url))return;
                 long position=player==null?0:Math.max(0,player.getCurrentPosition());
                 boolean playing=player!=null&&player.getPlayWhenReady();
-                currentCandidate=c;streamUrl=c.url;pendingPosition=position;resumePlayWhenReady=playing;
+                playbackGeneration++;switching=false;nextLoading=false;cancelNext();nextOffered=false;
+            currentCandidate=c;streamUrl=c.url;pendingPosition=position;resumePlayWhenReady=playing;
                 failoverSession.markTried(c.url);
                 if(player!=null){
                     java.util.Map<String,String> headers=new java.util.LinkedHashMap<>();
@@ -766,7 +768,7 @@ public final class PlayerActivity extends Activity {
     private void maybeNext(){
         if(stopping||nextOffered||resumePrompt||nextEpisode==null||player==null||!profilePrefs.getBoolean("autoplay",true)||player.isCurrentMediaItemLive())return;
         long duration=player.getDuration(),position=player.getCurrentPosition();
-        if(duration>90000&&duration-position<=45000&&EpisodeOrder.advancing(player.isPlaying(),player.getPlaybackState()==Player.STATE_ENDED,player.getPlayWhenReady()))showNext(false);
+        if(duration>0&&player.getPlaybackState()==Player.STATE_ENDED&&EpisodeOrder.advancing(player.isPlaying(),player.getPlaybackState()==Player.STATE_ENDED,player.getPlayWhenReady()))showNext(false);
     }
     private void showNext(boolean manual){
         if(nextEpisode==null){if(manual)toast("قسمت بعدی با شمارهٔ متوالی و فصل معتبر در دسترس نیست.");return;}
@@ -781,8 +783,8 @@ public final class PlayerActivity extends Activity {
     private void playNextEpisode(){
         if(nextLoading||stopping||nextEpisode==null)return;nextLoading=true;cancelNext();stateView.setText("در حال بررسی قسمت بعد…");
         nextRepository.detail(nextEpisode,(resolved,error)->{if(stopping||isFinishing()||!nextLoading)return;
-            if(resolved==null||resolved.publicStream.isEmpty()){nextLoading=false;toast("قسمت بعد منبع عمومی قابل‌پخش ندارد؛ پخش خودکار متوقف شد.");return;}
-            nextLoading=false;saveProgress();Intent next=new Intent(this,PlayerActivity.class);next.putExtra(EXTRA_URL,resolved.publicStream);next.putExtra(EXTRA_TITLE,resolved.name);next.putExtra(EXTRA_PAGE_URL,resolved.url);next.putExtra("candidates",CandidateCodec.encode(resolved.candidates));next.putExtra("episodes",EpisodeOrder.encode(episodeContext));startActivity(next);finish();
+            if(resolved==null||resolved.publicStream.isEmpty()&&new LocalStreams(this).get("farsiplex:"+nextEpisode.url)==null){nextLoading=false;toast("قسمت بعد منبع عمومی قابل‌پخش ندارد؛ پخش خودکار متوقف شد.");return;}
+            nextLoading=false;saveProgress();Intent next=new Intent(this,PlayerActivity.class);String manualLink=new LocalStreams(this).get("farsiplex:"+nextEpisode.url);String nextUrl=manualLink==null?resolved.publicStream:manualLink;next.putExtra(EXTRA_URL,nextUrl);if(manualLink!=null)next.putExtra("ultimate_manual",manualLink);next.putExtra("ultimate_key",UltimateIdentity.contentKey(resolved));next.putExtra("ultimate_series_key",ultimateSeriesKey);next.putExtra(EXTRA_TITLE,resolved.name);next.putExtra(EXTRA_PAGE_URL,resolved.url);next.putExtra("candidates",CandidateCodec.encode(resolved.candidates));next.putExtra("episodes",EpisodeOrder.encode(episodeContext));startActivity(next);finish();
         });
     }
     @Override protected void onSaveInstanceState(Bundle state){

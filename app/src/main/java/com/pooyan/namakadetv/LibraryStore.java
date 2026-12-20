@@ -41,7 +41,7 @@ public final class LibraryStore {
                         j.optString("page", ""), Math.max(0, j.optLong("pos")),
                         Math.max(0, j.optLong("duration")), j.optLong("updated"), j.optString("poster", "")));
             }
-        } catch (Exception ignored) {}
+        } catch(Exception e){android.util.Log.w("LibraryStore","operation failed (ignored)",e);}
         return out;
     }
 
@@ -55,7 +55,7 @@ public final class LibraryStore {
                 j.put("pos", e.positionMs); j.put("poster", e.posterUrl == null ? "" : e.posterUrl); j.put("duration", e.durationMs);
                 j.put("updated", e.updatedAt);
                 data.put(j);
-            } catch (Exception ignored) {}
+            } catch(Exception failure){android.util.Log.w("LibraryStore","operation failed (ignored)",failure);}
         }
         preferences.edit().putString(key, data.toString()).apply();
     }
@@ -111,7 +111,8 @@ public final class LibraryStore {
     public void savePlayback(String title,String streamUrl,String pageUrl,long position,long duration){synchronized(preferences){
         if(!StreamDetector.isHttpsUrl(streamUrl))return;
         if(position<=0)return;
-        boolean complete=duration>0&&position>=duration*(preferences.getInt("completion",97)/100d);
+        clearForgotten(pageUrl,streamUrl);
+        boolean complete=isComplete(position,duration);
         Entry history=new Entry(title,streamUrl,pageUrl,position,Math.max(0,duration),System.currentTimeMillis());
         upsert("watched",history,200);
         if(complete){upsert("completed",history,200);removePlayback(streamUrl,pageUrl);return;}
@@ -122,14 +123,20 @@ public final class LibraryStore {
     public List<Entry> watched(){return read("watched");}
     public List<Entry> completed(){return read("completed");}
     public void complete(String title,String stream,String page,long duration){synchronized(preferences){
+        clearForgotten(page,stream);
         Entry entry=new Entry(title,stream,page,Math.max(0,duration),Math.max(0,duration),System.currentTimeMillis());
         upsert("watched",entry,200);upsert("completed",entry,200);removePlayback(stream,page);
     }}
     public void forget(String page,String stream){synchronized(preferences){
         String id=PlaybackResumePolicy.identity(stream,page);
+        preferences.edit().putBoolean(forgottenKey(page,stream),true).apply();
         for(String key:new String[]{"watched","completed","resume"}){List<Entry> list=read(key);list.removeIf(e->PlaybackResumePolicy.identity(e.url,e.pageUrl).equals(id));write(key,list,200);}
     }}
     public void clearHistory(){preferences.edit().remove("watched").remove("completed").remove("resume").apply();}
+    public boolean isComplete(long position,long duration){return PlaybackResumePolicy.completed(position,duration,preferences.getInt("completion",97));}
+    private String forgottenKey(String page,String stream){return "forgotten_"+UltimateIdentity.sha256(PlaybackResumePolicy.identity(stream,page)).substring(0,24);}
+    public boolean forgotten(String page,String stream){return preferences.getBoolean(forgottenKey(page,stream),false);}
+    private void clearForgotten(String page,String stream){preferences.edit().remove(forgottenKey(page,stream)).apply();}
     public void completion(int percent){preferences.edit().putInt("completion",Math.max(90,Math.min(99,percent))).apply();}
     public void clear() {
         preferences.edit().clear().apply();

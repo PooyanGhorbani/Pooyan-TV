@@ -36,6 +36,12 @@ public final class UpdaterActivity extends Activity {
     private static final java.util.Set<String> prompted =
             java.util.Collections.synchronizedSet(new java.util.HashSet<>());
     private final ExecutorService io = Executors.newSingleThreadExecutor();
+    /** One shared daemon thread for the start-up update check (no thread per MainActivity.onCreate). */
+    private static final ExecutorService STARTUP = Executors.newSingleThreadExecutor(r -> {
+        Thread t = new Thread(r, "pooyan-update-startup");
+        t.setDaemon(true);
+        return t;
+    });
     private TextView status;
     private Button check, choose;
     private volatile boolean busy;
@@ -218,7 +224,7 @@ public final class UpdaterActivity extends Activity {
         final android.content.Context app = activity.getApplicationContext();
         final String packageName = activity.getPackageName();
         if (!supportedChannel(packageName)) return;
-        new Thread(() -> {
+        STARTUP.execute(() -> {
             try {
                 JSONArray releases = fetchReleases();
                 app.getSharedPreferences("pooyan_updates", android.content.Context.MODE_PRIVATE).edit()
@@ -226,10 +232,11 @@ public final class UpdaterActivity extends Activity {
                 Release latest = select(releases, BuildConfig.VERSION_NAME, previewPackage(packageName));
                 Activity current = ref.get();
                 if (latest != null && current != null) current.runOnUiThread(() -> notifyWhenForeground(ref, latest, 0));
-            } catch (Exception ignored) {
+            } catch (Exception e) {
+                android.util.Log.d("PooyanUpdater", "Start-up update check skipped: " + e.getClass().getSimpleName());
                 // GitHub availability must never delay startup. A manual check reports errors.
             }
-        }, "pooyan-update-startup").start();
+        });
     }
 
     private static void notifyWhenForeground(java.lang.ref.WeakReference<Activity> ref,

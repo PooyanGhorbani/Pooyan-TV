@@ -13,6 +13,7 @@ public final class FarsiPlexTitle {
     public final List<PlaybackCandidate> candidates=new ArrayList<>();
     public final List<Integer> availableSeasons=new ArrayList<>();
     public final List<FarsiPlexTitle> episodes=new ArrayList<>();
+    public final List<FarsiPlexTitle> alternatePages=new ArrayList<>();
     public FarsiPlexTitle(String url,String kind,String name) {
         this.url=url;this.kind=kind;this.name=name;
     }

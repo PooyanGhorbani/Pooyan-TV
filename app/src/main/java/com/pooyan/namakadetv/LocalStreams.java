@@ -14,9 +14,11 @@ public final class LocalStreams {
         Saved(String k,String t,String u){key=k;title=t;url=u;}
     }
     private final SharedPreferences prefs;
-    public LocalStreams(Context context){prefs=context.getSharedPreferences("pooyan_v02_streams",Context.MODE_PRIVATE);}
+    private String cachedRaw;private List<Saved> cached=new ArrayList<>();
+    public LocalStreams(Context context){prefs=ProfileStore.data(context,"pooyan_v02_streams");}
     public String get(String key){
-        for(Saved s:all())if(s.key.equals(key))return s.url;
+        String raw=prefs.getString("saved","[]");if(!raw.equals(cachedRaw)){cached=all();cachedRaw=raw;}
+        for(Saved s:cached)if(s.key.equals(key))return s.url;
         return null;
     }
     public List<Saved> all(){
@@ -27,7 +29,7 @@ public final class LocalStreams {
                 String u=j.optString("url","");if(!StreamDetector.isDirectMedia(u))continue;
                 res.add(new Saved(j.optString("key",""),j.optString("title","Untitled"),u));
             }
-        }catch(Exception ignored){}
+        }catch(Exception e){android.util.Log.w("LocalStreams","operation failed (ignored)",e);}
         return res;
     }
     public boolean put(String key,String title,String url){
@@ -42,7 +44,7 @@ public final class LocalStreams {
         try {for(int i=0;i<Math.min(items.size(),200);i++){
             Saved s=items.get(i);JSONObject j=new JSONObject();
             j.put("key",s.key);j.put("title",s.title);j.put("url",s.url);arr.put(j);
-        }}catch(Exception ignored){}
+        }}catch(Exception e){android.util.Log.w("LocalStreams","operation failed (ignored)",e);}
         prefs.edit().putString("saved",arr.toString()).apply();
     }
 }

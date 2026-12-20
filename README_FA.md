@@ -1,3 +1,18 @@
+# Pooyan TV v0.9.0 — پایداری، امنیت و ناوبری ریموت
+
+> این نسخه روی پایهٔ v0.8.9 ساخته شده؛ شناسهٔ برنامه و تنظیمات امضا بدون تغییر ماند (`com.pooyan.namakadetv.dev083catalog` برای debug/preview).
+> جزئیات کامل: `docs/V090_RELEASE_FA.md` · منابع و امنیت Worker: `docs/WORKER_SOURCES_FA.md`.
+
+## ساخت و تست (یک دستور)
+```bash
+./gradlew testDebugUnitTest lintDebug assembleDebug      # Gradle Wrapper 8.9 / AGP 8.7.3 / JDK 17
+node --test resolver-worker/resolver.test.mjs            # تست‌های Worker
+```
+در GitHub: **Actions → Pooyan TV CI** (همهٔ مراحل بالا + APK با کلید امضای ثابت در صورت وجود Secretها).
+
+---
+*(بخش‌های زیر مربوط به نسخهٔ قدیمی‌تر v0.4.2 هستند و فقط برای مستندسازی تاریخی نگه داشته شده‌اند.)*
+
 # Pooyan TV v0.4.2 — FarsiPlex + DeepSeek
 
 نمونهٔ **آزمایشی Android TV** با نام نمایشی **Pooyan TV**، کاتالوگ عمومی **فقط FarsiPlex** و موتور اختیاری بررسی لینک با API جست‌وجوی DeepSeek. این پروژه رسمی FarsiPlex نیست.

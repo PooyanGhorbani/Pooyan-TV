@@ -34,7 +34,7 @@ public final class NamakadeCatalog {
         List<FarsiPlexTitle> out=new ArrayList<>();Set<String> seen=new HashSet<>();
         for(Element a:doc.select("a[href]")){
             String url=safeUrl(a.absUrl("href"));
-            if(url.isEmpty()||!seen.add(url)||url.equals(start(kind)))continue;
+            if(url.isEmpty()||seen.contains(url)||url.equals(start(kind)))continue;
             String path=URI.create(url).getPath();
             if("movie".equals(kind)&&!(path.startsWith("/movies/")||path.startsWith("/iran-1-movies/")||path.startsWith("/best-1-movies/")))continue;
             if("series".equals(kind)&&!(path.startsWith("/serieses/")||path.startsWith("/series/")))continue;
@@ -60,7 +60,8 @@ public final class NamakadeCatalog {
                     if(ImageUrlPolicy.allowedFor(url,raw)){item.poster=raw;break;}
                 }
             }
-            out.add(item);if(out.size()>=70)break;
+            CatalogMetadata.card(item,card==null?a:card);
+            seen.add(url);out.add(item);if(out.size()>=70)break;
         }
         return out;
     }
@@ -87,6 +88,7 @@ public final class NamakadeCatalog {
             String kind=url.contains("/episodes/")?"episode":url.contains("/series")?"series":"movie";
             FarsiPlexTitle item=new FarsiPlexTitle(url,kind,label.text().trim());if(item.name.isEmpty())continue;
             Element img=row.selectFirst("img[src]");if(img!=null&&ImageUrlPolicy.allowedFor(url,img.absUrl("src")))item.poster=img.absUrl("src");
+            CatalogMetadata.card(item,row);
             out.add(item);if(out.size()>=90)break;
         }return out;
     }
@@ -98,6 +100,8 @@ public final class NamakadeCatalog {
         if(title.isEmpty()&&ogTitle!=null)title=ogTitle.attr("content").split("\\|")[0].trim();
         if(title.isEmpty())title=url.substring(url.lastIndexOf('/')+1).replace('-',' ');
         FarsiPlexTitle item=new FarsiPlexTitle(url,kind,title);
+        CatalogMetadata.details(item,PublicTitleMetadata.from(doc));
+        Element metadata=doc.selectFirst("[itemtype*=Movie],[itemtype*=TVSeries],.movie-detail,.series-detail");if(metadata!=null)CatalogMetadata.card(item,metadata);
         Element img=doc.selectFirst("meta[property=og:image],meta[name=og:image]");
         if(img!=null&&img.hasAttr("content")){
             String poster=doc.location().isEmpty()?img.attr("content"):img.absUrl("content");if(ImageUrlPolicy.allowedFor(url,poster))item.poster=poster;
@@ -120,7 +124,8 @@ public final class NamakadeCatalog {
                 Element art=row==null?a.selectFirst("img"):row.selectFirst("img");
                 if(art!=null&&ImageUrlPolicy.allowedFor(target,art.absUrl("src")))ep.poster=art.absUrl("src");
                 if(ep.poster.isEmpty())ep.poster=item.poster;
-                Element season=doc.selectFirst(".displayseason[style][seasonno]");
+                Element season=a.closest("[seasonno]");
+                if(season==null&&doc.select(".displayseason[seasonno]").size()==1)season=doc.selectFirst(".displayseason[seasonno]");
                 try{if(season!=null&&number!=null){ep.season=Integer.parseInt(season.attr("seasonno"));ep.episode=Integer.parseInt(number.text().trim());}}catch(NumberFormatException ignored){}
                 item.episodes.add(ep);if(item.episodes.size()>=250)break;
             }

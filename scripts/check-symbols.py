@@ -10,11 +10,11 @@ files = list(SRC.rglob('*.java'))
 package_classes = {f.stem for f in files}
 JAVA_LANG = {'String','Math','System','Integer','Long','Float','Double','Boolean','Character',
              'Thread','Runnable','Object','Exception','IllegalStateException','IllegalArgumentException',
-             'SecurityException','AssertionError','StringBuilder','Override','Void'}
+             'SecurityException','AssertionError','StringBuilder','Override','Void','Runtime','BuildConfig'}
 bad = []
 for f in files:
     text = f.read_text()
-    code = re.sub(r'//.*|/\*.*?\*/|"(?:\\.|[^"\\])*"', '', text, flags=re.S)
+    code = re.sub(r'//[^\n]*|/\*.*?\*/|"(?:\\.|[^"\\])*"', '', text, flags=re.S)
     imported = {m.group(1) for m in re.finditer(r'^import\s+[\w.]+\.(\w+);', text, re.M)}
     nested = set(re.findall(r'\b(?:class|interface|enum)\s+(\w+)', code))
     known = package_classes | imported | JAVA_LANG | nested

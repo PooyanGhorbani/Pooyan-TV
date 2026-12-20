@@ -21,11 +21,12 @@ public final class UltimateCatalogCache {
             if(all.length()>=120)break;
             try{all.put(new JSONObject().put("url",UltimateIdentity.safePage(t.url))
                 .put("kind",t.kind).put("name",t.name).put("year",t.year)
-                .put("genre",t.genre).put("rating",t.rating));}catch(Exception ignored){}
+                .put("genre",t.genre).put("rating",t.rating).put("stableId",t.stableId).put("ageRating",t.ageRating).put("poster",DataTransfer.safePoster(t.poster)));}catch(Exception e){android.util.Log.w("UltimateCatalogCache","operation failed (ignored)",e);}
         }
         if(all.length()>0)prefs.edit().putString(k(kind),all.toString())
             .putLong("at_"+kind,System.currentTimeMillis()).apply();
     }
+    public void clear(){prefs.edit().clear().apply();}
     public List<FarsiPlexTitle> read(String kind){
         List<FarsiPlexTitle> out=new ArrayList<>();
         long at=prefs.getLong("at_"+kind,0),now=System.currentTimeMillis();
@@ -36,10 +37,10 @@ public final class UltimateCatalogCache {
                 String url=o.optString("url","");if(!url.startsWith("https://")||url.length()>1200)continue;
                 String name=o.optString("name","");if(name.isEmpty())continue;
                 FarsiPlexTitle t=new FarsiPlexTitle(url,kind,name);
-                t.year=o.optString("year","");t.genre=o.optString("genre","");t.rating=o.optString("rating","");
+                t.year=o.optString("year","");t.genre=o.optString("genre","");t.rating=o.optString("rating","");t.stableId=o.optString("stableId","");t.ageRating=o.optString("ageRating","");t.poster=DataTransfer.safePoster(o.optString("poster",""));
                 out.add(t);
             }
-        }catch(Exception ignored){}
+        }catch(Exception e){android.util.Log.w("UltimateCatalogCache","operation failed (ignored)",e);}
         return out;
     }
 }

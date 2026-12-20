@@ -57,6 +57,7 @@ public final class StremioAddonRepository {
 
     private static String req(String url, int cap) throws Exception {
         if (!StreamDetector.isHttpsUrl(url)) throw new java.io.IOException("Invalid HTTPS URL");
+        NetworkGuard.requirePublicUrl(url);   // add-on data is untrusted: never reach into private networks
         HttpURLConnection c = null;
         try {
             c = (HttpURLConnection) new URL(url).openConnection();
@@ -244,6 +245,11 @@ public final class StremioAddonRepository {
         return 0;
     }
 
+    /** Add-on supplied stream links must not point into private networks (IP literal or reserved name). */
+    private static boolean publicStream(String url){
+        try{return NetworkAddressPolicy.isPublicHost(new java.net.URI(url).getHost());}catch(Exception e){return false;}
+    }
+
     static void streams(FarsiPlexTitle title,JSONObject response) {
         JSONArray all=response.optJSONArray("streams");
         if(all==null)return;
@@ -253,7 +259,7 @@ public final class StremioAddonRepository {
             JSONObject behavior=stream.optJSONObject("behaviorHints");
             if(behavior!=null && behavior.optBoolean("notWebReady"))continue;
             String url=stream.optString("url","").trim();
-            if(!StreamDetector.isDirectMedia(url)||!seen.add(url))continue;
+            if(!StreamDetector.isDirectMedia(url)||!publicStream(url)||!seen.add(url))continue;
             String quality=stream.optString("title","")+" "+stream.optString("name","");
             options.add(new PlaybackCandidate(url,title.url,resolution(quality),false));
         }

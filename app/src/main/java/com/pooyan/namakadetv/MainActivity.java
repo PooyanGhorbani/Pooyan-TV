@@ -65,13 +65,17 @@ public final class MainActivity extends Activity {
     private boolean destroyed;
     private int generation, detailRequest, page=1;
     private LinearLayout continueSlot,detailControls,navigationBar,recommendSlot,favoriteSlot,movieSlot,recentSlot;
-    private boolean navigationExpanded=true;
     private ScrollView homeScroll;
-    private View menuReturnFocus;
-    private String menuReturnTag;
+    /** v0.9.0: every side-navigation focus rule lives in FocusController. */
+    private final FocusController focus=new FocusController(new FocusController.Host(){
+        @Override public LinearLayout navigationBar(){return navigationBar;}
+        @Override public ViewGroup content(){return content;}
+        @Override public String activeNavigationLabel(){return activeNavigationItem();}
+        @Override public boolean focusContentView(View view){return focusPoster(view);}
+        @Override public View firstContentFocus(){return MainActivity.this.firstContentFocus();}
+    });
     // Avoid recreating the active poster on each incremental source callback.
     private final java.util.Map<LinearLayout,String> renderedRailKeys=new java.util.IdentityHashMap<>();
-    private Runnable collapseDetailNavigation;
     private final java.util.concurrent.ExecutorService localIo=java.util.concurrent.Executors.newSingleThreadExecutor();
     private static final int VOICE=730,EXPORT=731,IMPORT=732;
     private boolean returnedFromPlayer;
@@ -79,6 +83,7 @@ public final class MainActivity extends Activity {
     private FarsiPlexTitle selected;
     private FarsiPlexTitle parentSeries;
     private final List<FarsiPlexTitle> loadedMovies=new ArrayList<>(), loadedSeries=new ArrayList<>();
+    private long moviesLoadedAt,seriesLoadedAt;
     private final Set<String> seen=new HashSet<>();
     private final java.util.Map<Integer,List<FarsiPlexTitle>> browsePages=new java.util.LinkedHashMap<>();
     private int browseSortMode=CatalogOrdering.NEWEST,searchSortMode=CatalogOrdering.RELEVANCE;
@@ -133,7 +138,7 @@ public final class MainActivity extends Activity {
             v.setTextColor(focused?BG:WHITE);
             float sc=TvUi.focusScale(this,focused?1.06f:1f);v.animate().scaleX(sc).scaleY(sc).setDuration(TvUi.reducedMotion(this)?0:120).start();
             v.setElevation(focused?dp(10):0);
-            if(view.getTag() instanceof String&&((String)view.getTag()).startsWith("nav:"))navigationFocusChanged(focused);
+            if(view.getTag() instanceof String&&((String)view.getTag()).startsWith(FocusController.NAV_PREFIX))focus.onNavFocusChanged(view,focused);
         });
         v.setTag(title);v.setOnClickListener(view->onClick.run());
         v.setOnKeyListener((view,key,event)->{
@@ -148,7 +153,7 @@ public final class MainActivity extends Activity {
     private void gap(LinearLayout l,int width){l.addView(new View(this),lp(width,1));}
     private void begin(String destination){
         heroHandler.removeCallbacks(rotateHero);
-        screen=destination;generation++;menuReturnFocus=null;menuReturnTag=null;homeScroll=null;renderedRailKeys.clear();root.removeAllViews();
+        screen=destination;generation++;focus.reset();homeScroll=null;renderedRailKeys.clear();root.removeAllViews();
         LinearLayout outer=horizontal();outer.setTag("ultimate-shell");root.addView(outer,new FrameLayout.LayoutParams(-1,-1));
         LinearLayout page=vertical();page.setTag("page-content");
         ScrollView scroll=new ScrollView(this);scroll.setVerticalScrollBarEnabled(false);
@@ -187,24 +192,11 @@ public final class MainActivity extends Activity {
         View spacer=new View(this);navigation.addView(spacer,new LinearLayout.LayoutParams(1,0,1));
         addNavigationItem(navigation,R.drawable.ic_nav_settings,"تنظیمات",false,this::settings);
         outer.addView(navigation,lp(176,-1));
-        setNavigationExpanded(!"detail".equals(destination));
+        focus.wire();
         for(int i=0;i<navigation.getChildCount();i++){
             View child=navigation.getChildAt(i);if(!child.isFocusable())continue;
-            child.setOnKeyListener((v,key,event)->{
-                if(TvUi.activate(v,key,event))return true;
-                if(event.getAction()!=KeyEvent.ACTION_DOWN)return false;
-                if(key==KeyEvent.KEYCODE_DPAD_LEFT){
-                    View target=menuReturnFocus!=null&&isInside(menuReturnFocus,content)&&menuReturnFocus.isShown()
-                        ?menuReturnFocus:null;
-                    if(target==null&&menuReturnTag!=null)target=content.findViewWithTag(menuReturnTag);
-                    if(target==null)target=firstContentFocus();
-                    if(target!=null&&focusPoster(target)){
-                        if("detail".equals(screen))setNavigationExpanded(false);
-                        return true;
-                    }
-                }
-                return false;
-            });
+            // UP/DOWN/LEFT/RIGHT are handled centrally in FocusController; OK is activated here.
+            child.setOnKeyListener((v,key,event)->TvUi.activate(v,key,event));
             if(!"detail".equals(destination)&&child.getTag()!=null&&child.getTag().equals("nav:"+active))child.requestFocus();
         }
     }
@@ -228,39 +220,9 @@ public final class MainActivity extends Activity {
             }else idle.run();
             float sc=TvUi.focusScale(this,focused?1.05f:1f);
             item.animate().scaleX(sc).scaleY(sc).setDuration(TvUi.reducedMotion(this)?0:120).start();
-            navigationFocusChanged(focused);
+            focus.onNavFocusChanged(view,focused);
         });
         LinearLayout.LayoutParams params=lp(-1,46);params.bottomMargin=dp(6);navigation.addView(item,params);
-    }
-    private void navigationFocusChanged(boolean focused){
-        if(!"detail".equals(screen)||navigationBar==null)return;
-        if(focused){if(collapseDetailNavigation!=null)navigationBar.removeCallbacks(collapseDetailNavigation);setNavigationExpanded(true);return;}
-        LinearLayout rail=navigationBar;
-        if(collapseDetailNavigation!=null)rail.removeCallbacks(collapseDetailNavigation);
-        collapseDetailNavigation=()->{if("detail".equals(screen)&&navigationBar==rail&&!isInside(getCurrentFocus(),rail))setNavigationExpanded(false);};
-        rail.postDelayed(collapseDetailNavigation,120);
-    }
-    private void setNavigationExpanded(boolean expanded){
-        if(navigationBar==null)return;
-        if(!expanded&&collapseDetailNavigation!=null)navigationBar.removeCallbacks(collapseDetailNavigation);
-        navigationExpanded=expanded;
-        for(int i=0;i<navigationBar.getChildCount();i++){
-            View child=navigationBar.getChildAt(i);Object tag=child.getTag();
-            if("navigation-brand".equals(tag)||"navigation-subtitle".equals(tag)||"navigation-divider".equals(tag)){
-                child.setVisibility(expanded?View.VISIBLE:View.GONE);continue;
-            }
-            if(!(child instanceof TextView)||!(tag instanceof String)||!((String)tag).startsWith("nav:"))continue;
-            TextView item=(TextView)child;String label=String.valueOf(item.getContentDescription());
-            item.setText(expanded?label:"");
-            item.setCompoundDrawablePadding(dp(expanded?14:0));
-            item.setGravity(expanded?Gravity.CENTER_VERTICAL|Gravity.START:Gravity.CENTER);
-            int horizontal=dp(expanded?14:4);item.setPadding(horizontal,0,horizontal,0);
-        }
-        ViewGroup.LayoutParams params=navigationBar.getLayoutParams();
-        int width=dp(expanded?176:68);
-        if(params!=null&&params.width!=width){params.width=width;navigationBar.setLayoutParams(params);}
-        navigationBar.setContentDescription(expanded?"منوی اصلی باز":"منوی اصلی جمع‌شده");
-        navigationBar.requestLayout();
     }
     private View firstContentFocus(){
         if(content==null)return null;
@@ -274,14 +236,7 @@ public final class MainActivity extends Activity {
         }
         return null;
     }
-    private boolean focusNavigation(String label){
-        if(navigationBar==null)return false;
-        for(int i=0;i<navigationBar.getChildCount();i++){
-            View child=navigationBar.getChildAt(i);
-            if(child.getTag()!=null&&child.getTag().equals("nav:"+label))return child.requestFocus();
-        }
-        return false;
-    }
+    private boolean focusNavigation(String label){return focus.focusItem(label);}
     private String activeNavigationItem(){
         switch(screen){
             case "movies":return "فیلم‌ها";
@@ -491,6 +446,7 @@ public final class MainActivity extends Activity {
                 String raw=entry.pageUrl;String kind=FarsiPlexUrlPolicy.mediaType(raw);
                 if(!NamakadeCatalog.safeUrl(raw).isEmpty())kind=raw.contains("/episodes/")?"episode":raw.contains("/series")?"series":"movie";
                 if(!ArchiveMoviesRepository.safePage(raw).isEmpty())kind="movie";
+                String addonKind=StremioAddonRepository.kindFor(this,raw);if(!addonKind.isEmpty())kind=addonKind;
                 if(!kind.isEmpty())detail(new FarsiPlexTitle(raw,kind,entry.title));
                 else play(entry.title,entry.url,entry.pageUrl);
             });
@@ -533,16 +489,18 @@ public final class MainActivity extends Activity {
         List<FarsiPlexTitle> cache="movie".equals(kind)?loadedMovies:loadedSeries;
         if(!cache.isEmpty()){
             List<FarsiPlexTitle> ranked=CatalogOrdering.order(cache,CatalogOrdering.NEWEST,null,"");
-            renderRailTitles(row,ranked);return;
+            renderRailTitles(row,ranked);
+            long at="movie".equals(kind)?moviesLoadedAt:seriesLoadedAt;
+            if(android.os.SystemClock.elapsedRealtime()-at<120000&&at>0)return;
         }
         if(offlineUiTest)return;
         List<FarsiPlexTitle> previousSnapshot=new UltimateCatalogCache(this).read(kind);
-        if(!previousSnapshot.isEmpty())renderRailTitles(row,ultimateVisible(
+        if(cache.isEmpty()&&!previousSnapshot.isEmpty())renderRailTitles(row,ultimateVisible(
             CatalogOrdering.order(previousSnapshot,CatalogOrdering.NEWEST,null,"")));
         source.list(kind,1,(list,error)->{
             if(destroyed || token!=generation || !"home".equals(screen))return;
             if(!list.isEmpty()){
-                cache.clear();cache.addAll(list);
+                cache.clear();cache.addAll(list);if("movie".equals(kind))moviesLoadedAt=android.os.SystemClock.elapsedRealtime();else seriesLoadedAt=android.os.SystemClock.elapsedRealtime();
                 new UltimateCatalogCache(this).save(kind,list);
                 CatalogFirstSeen.record(this,list);
                 List<FarsiPlexTitle> ranked=CatalogOrdering.order(list,CatalogOrdering.NEWEST,null,"");
@@ -596,7 +554,7 @@ public final class MainActivity extends Activity {
             ultimateBrowseRating,new UltimateProgressStore(this).completedKeys(ordered),ultimateBrowseUnwatched);
         ordered=ultimateVisible(ordered);
         listingContainer.removeAllViews();
-        if(ordered.isEmpty())listingContainer.addView(text("در حال دریافت عنوان‌ها…",15,MUTED,false),lp(-1,74));
+        if(ordered.isEmpty())listingContainer.addView(text(fetching?"در حال دریافت عنوان‌ها…":"عنوانی یافت نشد؛ فیلترها یا اتصال شبکه را بررسی کن.",15,MUTED,false),lp(-1,74));
         else showGrid(listingContainer,ordered);
         if(tag instanceof String){View replacement=root.findViewWithTag(tag);
             if(replacement!=null && replacement!=focused && replacement.isFocusable())replacement.requestFocus();}
@@ -616,7 +574,7 @@ public final class MainActivity extends Activity {
     }
     private int columns(){
         float width=getResources().getDisplayMetrics().widthPixels/getResources().getDisplayMetrics().density;
-        return Math.max(3,(int)((width-100)/200));
+        return Math.max(1,(int)((width-176-58)/199));
     }
     private void fetchNextPage(){
         if(fetching||!hasMore||page>10)return;
@@ -625,8 +583,9 @@ public final class MainActivity extends Activity {
         source.list(section,p,(list,error)->{
             if(destroyed||generation!=token)return;
             fetching=false;
-            if(error!=null && list.isEmpty() && p>1){
-                if(error.contains("HTTP 404")){
+            if(error!=null && list.isEmpty()){
+                renderBrowsePages();
+                if(p>1&&error.contains("HTTP 404")){
                     hasMore=false;nextPage.setText("پایان فهرست");return;
                 }
                 nextPage.setText("خطای شبکه؛ دوباره تلاش کن");info(error);return;
@@ -675,9 +634,8 @@ public final class MainActivity extends Activity {
             if(next>=0){focusPoster(row.getChildAt(next));return true;}
             if(TvPosterFocusPolicy.opensMenuAtRightEdge(row.indexOfChild(v),row.getChildCount(),
                     key==KeyEvent.KEYCODE_DPAD_RIGHT)){
-                menuReturnFocus=v;
-                menuReturnTag=v.getTag() instanceof String?(String)v.getTag():null;
-                return focusNavigation(activeNavigationItem());
+                focus.rememberContentFocus(v);
+                return focus.enterSidebar();
             }
             return true;
         }
@@ -718,7 +676,7 @@ public final class MainActivity extends Activity {
         if(index>=0&&next>=0&&next<rows.size()){
             LinearLayout target=rows.get(next);return focusPoster(target.getChildAt(TvPosterFocusPolicy.column(column,target.getChildCount())));
         }
-        if(down){if(nextPage!=null&&nextPage.isShown())return focusPoster(nextPage);return true;}
+        if(down){if(nextPage!=null&&nextPage.isShown()&&isInside(nextPage,content))return focusPoster(nextPage);View history=root.findViewWithTag("تاریخچهٔ تماشا");if(history!=null&&history.isShown())return focusPoster(history);return false;}
         View hero="home".equals(screen)?root.findViewWithTag("home-primary"):null;
         return hero!=null?focusPoster(hero):focusNavigation(activeNavigationItem());
     }
@@ -764,16 +722,26 @@ public final class MainActivity extends Activity {
         }
         return false;
     }
+    /** The focused view of this screen; falls back to the root so a transient window-focus gap cannot hide it. */
+    private View focusedView(){
+        View f=getCurrentFocus();
+        return f!=null||root==null?f:root.findFocus();
+    }
     @Override public boolean dispatchKeyEvent(KeyEvent event){
+        // The side rail owns UP/DOWN/LEFT/RIGHT while it holds focus (both key-down and key-up).
+        if(focus.dispatch(event,focusedView()))return true;
+
         if(event.getAction()==KeyEvent.ACTION_DOWN&&"detail".equals(screen)
                 &&event.getKeyCode()==KeyEvent.KEYCODE_DPAD_RIGHT){
-            View focused=getCurrentFocus();
+            View focused=focusedView();
             if(focused!=null&&isInside(focused,content)){
                 View next=android.view.FocusFinder.getInstance().findNextFocus(root,focused,View.FOCUS_RIGHT);
                 if(next!=null&&isInside(next,navigationBar))return focusPoster(next);
                 Object tag=focused.getTag();
                 boolean rightEdge="detail-alternative".equals(tag)
-                        ||("detail-back".equals(tag)&&root.findViewWithTag("detail-alternative")==null);
+                        ||("detail-source".equals(tag)&&root.findViewWithTag("detail-alternative")==null)
+                    ||("detail-follow".equals(tag)&&root.findViewWithTag("detail-alternative")==null)
+                    ||("detail-back".equals(tag)&&root.findViewWithTag("detail-alternative")==null&&root.findViewWithTag("detail-source")==null&&root.findViewWithTag("detail-follow")==null);
                 if(rightEdge){
                     String destination=selected!=null&&"movie".equals(selected.kind)?"فیلم‌ها":
                             selected!=null&&"series".equals(selected.kind)?"سریال‌ها":"خانه";
@@ -784,12 +752,8 @@ public final class MainActivity extends Activity {
         if(event.getAction()==KeyEvent.ACTION_DOWN && "home".equals(screen)){
             int key=event.getKeyCode();
             if(key==KeyEvent.KEYCODE_DPAD_DOWN||key==KeyEvent.KEYCODE_DPAD_UP){
-                View focused=getCurrentFocus();
+                View focused=focusedView();
                 if(focused!=null){
-                    if(key==KeyEvent.KEYCODE_DPAD_DOWN&&focused.getParent()==navigationBar){
-                        View hero=root.findViewWithTag("home-primary");
-                        if(hero!=null)return focusPoster(hero);
-                    }
                     if(moveHomeFocus(focused,key==KeyEvent.KEYCODE_DPAD_DOWN))return true;
                 }
             }
@@ -813,6 +777,7 @@ public final class MainActivity extends Activity {
     private void detail(FarsiPlexTitle item){
         int request=++detailRequest;
         if(!"detail".equals(screen)){
+            parentSeries=null;
             returnView=root.getChildAt(0);returnFocus=getCurrentFocus();
             returnContent=content;returnNavigation=navigationBar;returnStatus=status;returnScreen=screen;
         }
@@ -897,7 +862,7 @@ public final class MainActivity extends Activity {
             watched.setTag("detail-watch-state");infoPanel.addView(watched,lp(-1,28));
         }else if(!"series".equals(item.kind)){
             UltimateProgressStore.Progress previous=new UltimateProgressStore(this).get(UltimateIdentity.contentKey(item));
-            if(previous!=null&&previous.position>0){
+            if(previous!=null&&previous.position>0&&!new LibraryStore(this).forgotten(item.url,"")){
                 infoPanel.addView(text(previous.complete?"✓  تماشا شده":"▶  ادامه از "+PlaybackResumePolicy.time(previous.position),
                     13,0xFFFFC857,true),lp(-1,28));
             }
@@ -910,7 +875,7 @@ public final class MainActivity extends Activity {
         String url=custom!=null?custom:item.publicStream;
         String primaryLabel=url!=null&&!url.isEmpty()?(resume!=null?"▶  ادامهٔ تماشا":"▶  پخش"):
             ("series".equals(item.kind)?"انتخاب قسمت":"+  افزودن لینک مجاز");
-        boolean showAlternative=(url==null||url.isEmpty())&&NamakadeCatalog.safeUrl(item.url).isEmpty()&&MovielandCatalog.kind(item.url).isEmpty();
+        boolean showAlternative=(url==null||url.isEmpty())&&!FarsiPlexUrlPolicy.mediaType(item.url).isEmpty()&&!"series".equals(item.kind);
         LinearLayout primaryRow=horizontal();primaryRow.setTag("detail-action-primary-row");controls.addView(primaryRow,lp(-1,48));
         TextView primaryAction=button(primaryLabel,true,()->{
             if("series".equals(item.kind)){
@@ -971,7 +936,7 @@ public final class MainActivity extends Activity {
 
         if("series".equals(item.kind)){
             int newly=complete?SeriesTracker.observe(this,item.url,item.episodes.size()):0;
-            if(complete)new UltimateFollowStore(this).observe(item,item.episodes);
+            if(complete){new UltimateFollowStore(this).observe(item,item.episodes);new EpisodeContextStore(this).remember(item);}
             title("فصل‌ها و قسمت‌ها",complete?(newly>0?newly+" قسمت جدید از آخرین بازدید":"یک فصل را انتخاب کن و با ریموت حرکت کن"):"در حال دریافت قسمت‌ها…");
             List<LibraryStore.Entry> episodesCompleted=library.completed();
             List<LibraryStore.Entry> episodesWatched=library.watched();
@@ -1047,7 +1012,7 @@ public final class MainActivity extends Activity {
         }
         if(complete&&!("episode".equals(item.kind))){
             List<FarsiPlexTitle> catalog=new ArrayList<>(loadedMovies);catalog.addAll(loadedSeries);
-            List<FarsiPlexTitle> related=DiscoveryPolicy.similar(item,catalog,8);
+            List<FarsiPlexTitle> related=ultimateVisible(DiscoveryPolicy.similar(item,catalog,8));
             title("پیشنهادهای مشابه",related.isEmpty()?"با اطلاعات فعلی کاتالوگ، عنوان مشابهی پیدا نشد":"بر اساس ژانرهای ثبت‌شده در کاتالوگ");
             if(!related.isEmpty()){
                 HorizontalScrollView slider=new HorizontalScrollView(this);slider.setHorizontalScrollBarEnabled(false);
@@ -1072,9 +1037,12 @@ public final class MainActivity extends Activity {
                 if(content.getParent() instanceof ScrollView)homeScroll=(ScrollView)content.getParent();
                 addContinueWatching();refreshFeaturedCarousel();
             }
-            View target=returnFocus;returnView=null;
+            View target=returnFocus;returnView=null;returnFocus=null;returnContent=null;returnNavigation=null;returnStatus=null;
+            focus.wire();
+            if("home".equals(screen)&&!offlineUiTest&&(loadedMovies.isEmpty()||loadedSeries.isEmpty()))home();
+            if(("movies".equals(screen)||"series".equals(screen))&&fetching){fetching=false;fetchNextPage();}
             if(target!=null){
-                View restored=target.getTag()==null?target:root.findViewWithTag(target.getTag());
+                View restored=target.isAttachedToWindow()?target:target.getTag()==null?null:root.findViewWithTag(target.getTag());
                 if(restored!=null)restored.post(()->focusPoster(restored));
             }
         }else if("series".equals(section))browse("series");else browse("movie");
@@ -1091,7 +1059,7 @@ public final class MainActivity extends Activity {
         EditText code=new EditText(this);code.setSingleLine(true);
         code.setTextColor(WHITE);code.setHintTextColor(MUTED);
         code.setInputType(InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_VARIATION_PASSWORD);
-        code.setHint("کد اتصال Worker (حداقل ۱۲ کاراکتر)");
+        code.setHint("کد اتصال Worker (۲۴ تا ۲۵۶ کاراکتر)");
         code.setText(new ResolverSecretStore(preferences).get());
         fields.addView(code,lp(-1,58));
         AlertDialog dialog=new AlertDialog.Builder(this).setTitle("اتصال موتور DeepSeek")
@@ -1100,8 +1068,8 @@ public final class MainActivity extends Activity {
         dialog.setOnShowListener(v->dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(w->{
             String origin=AiResolverUrlPolicy.normalize(endpoint.getText().toString());
             String token=code.getText().toString().trim();
-            if(origin.isEmpty()||token.length()<12){
-                Toast.makeText(this,"URL HTTPS معتبر و کد حداقل ۱۲ کاراکتری لازم است",Toast.LENGTH_LONG).show();return;
+            if(origin.isEmpty()||(token.length()<24||token.length()>256)){
+                Toast.makeText(this,"URL HTTPS معتبر و کد ۲۴ تا ۲۵۶ کاراکتری لازم است",Toast.LENGTH_LONG).show();return;
             }
             if(!new ResolverSecretStore(preferences).save(token)){
                 Toast.makeText(this,"ذخیرهٔ امن کد انجام نشد",Toast.LENGTH_LONG).show();return;
@@ -1115,9 +1083,11 @@ public final class MainActivity extends Activity {
     }
     private void resolveWithAI(FarsiPlexTitle item){
         String worker=preferences.getString("ai_worker_origin","https://pooyan-tv-resolver.pooyan-ghorbani-real.workers.dev");
-        String code=new ResolverSecretStore(preferences).get();
-        if(AiResolverUrlPolicy.normalize(worker).isEmpty()||code.length()<12){
-            configureAI(()->resolveWithAI(item));return;
+        ResolverSecretStore secrets=new ResolverSecretStore(preferences);
+        String code=secrets.get();
+        if(AiResolverUrlPolicy.normalize(worker).isEmpty()||(code.length()<24||code.length()>256)){
+            if(secrets.needsReentry())Toast.makeText(this,"کد اتصال ذخیره‌شده دیگر قابل‌خواندن نیست (کلید امن دستگاه تغییر کرده). لطفاً دوباره واردش کن؛ بقیهٔ اطلاعات سالم است.",Toast.LENGTH_LONG).show();
+            requireSettingsPin(()->configureAI(()->resolveWithAI(item)));return;
         }
         info("در حال بررسی لینک‌های عمومی برای «"+item.name+"» …");
         String originalPage=item.url;
@@ -1163,12 +1133,17 @@ public final class MainActivity extends Activity {
         if(selected!=null&&selected.url.equals(page))candidates.addAll(selected.candidates);
         if(!candidates.isEmpty()){
             String last=new UltimateSourceStore(this).lastGood(UltimateIdentity.contentKey(selected));
-            candidates=UltimateSourceChoice.rank(candidates,"",last,1080);
+            candidates=UltimateSourceChoice.rank(candidates,UltimateIdentity.sourceFingerprint(intent.getStringExtra("ultimate_manual")),last,1080);
         }
         boolean exists=false;for(PlaybackCandidate c:candidates)if(c.url.equals(url))exists=true;
         if(!exists)candidates.add(0,new PlaybackCandidate(url,page,0,false));
         intent.putExtra("candidates",CandidateCodec.encode(candidates));
         if(parentSeries!=null)intent.putExtra("episodes",EpisodeOrder.encode(parentSeries.episodes));
+        else if(page!=null&&!page.isEmpty()){
+            JSONObject context=new EpisodeContextStore(this).find(page);
+            if(context!=null){intent.putExtra("episodes",context.optString("episodes"));intent.putExtra("ultimate_series_key",context.optString("key"));
+                if(related==null)for(FarsiPlexTitle ep:EpisodeOrder.decode(context.optString("episodes"),StremioAddonRepository.configuredManifest(this)))if(ep.url.equals(page))intent.putExtra("ultimate_key",UltimateIdentity.contentKey(ep));}
+        }
         returnedFromPlayer=true;startActivity(intent);
     }
     private void askSearch(){
@@ -1331,22 +1306,33 @@ public final class MainActivity extends Activity {
                 FarsiPlexTitle item=new FarsiPlexTitle(url,kind,j.optString("title"));
                 String poster=j.optString("poster","");
                 if(ImageUrlPolicy.allowed(poster))item.poster=poster;
-                item.genre=j.optString("genre","");item.year=j.optString("year","");
+                item.genre=j.optString("genre","");item.year=j.optString("year","");item.stableId=j.optString("stableId","");item.ageRating=j.optString("ageRating","");
                 result.add(item);
             }
-        }catch(Exception ignored){}
+        }catch(Exception e){android.util.Log.w("MainActivity","operation failed (ignored)",e);}
         return result;
     }
-    private boolean isFavorite(FarsiPlexTitle item){for(FarsiPlexTitle f:favoriteItems())if(f.url.equals(item.url))return true;return false;}
+    private boolean isFavorite(FarsiPlexTitle item){for(FarsiPlexTitle f:favoriteItems())if(sameSavedPage(f.url,item.url))return true;return false;}
     private void toggleFavorite(FarsiPlexTitle item){
-        List<FarsiPlexTitle> f=favoriteItems();boolean removed=f.removeIf(e->e.url.equals(item.url));
-        if(!removed)f.add(0,item);
-        JSONArray json=new JSONArray();
-        try{for(int i=0;i<Math.min(f.size(),100);i++){
-            FarsiPlexTitle t=f.get(i);JSONObject value=new JSONObject();
-            value.put("url",t.url);value.put("title",t.name);value.put("poster",t.poster);value.put("kind",t.kind);value.put("genre",t.genre);value.put("year",t.year);json.put(value);
-        }}catch(Exception ignored){}
-        preferences.edit().putString("favorites",json.toString()).apply();
+        try{
+            JSONArray original=new JSONArray(preferences.getString("favorites","[]")), next=new JSONArray();
+            boolean exists=false;
+            for(int i=0;i<original.length();i++){
+                JSONObject o=original.optJSONObject(i);
+                if(o!=null&&sameSavedPage(o.optString("url"),item.url)){exists=true;break;}
+            }
+            if(!exists&&original.length()>=150){info("ظرفیت علاقه‌مندی‌ها تکمیل شده است.");return;}
+            if(!exists)next.put(new JSONObject().put("url",item.url).put("title",item.name).put("poster",item.poster)
+                .put("kind",item.kind).put("genre",item.genre).put("year",item.year).put("stableId",item.stableId).put("ageRating",item.ageRating));
+            for(int i=0;i<original.length();i++){
+                JSONObject o=original.optJSONObject(i);
+                if(o!=null&&!sameSavedPage(o.optString("url"),item.url))next.put(o);
+            }
+            preferences.edit().putString("favorites",next.toString()).apply();
+        }catch(Exception e){info("ذخیرهٔ علاقه‌مندی انجام نشد.");}
+    }
+    private static boolean sameSavedPage(String a,String b){
+        return a.equals(b)||(!FarsiPlexUrlPolicy.mediaType(a).isEmpty()&&!FarsiPlexUrlPolicy.mediaType(b).isEmpty()&&PlaybackResumePolicy.identity("",a).equals(PlaybackResumePolicy.identity("",b)));
     }
     private void favorites(){cleanMyList("favorites");}
     private void cleanMyList(String mode){
@@ -1369,7 +1355,7 @@ public final class MainActivity extends Activity {
             if(followed.isEmpty())content.addView(text("سریالی را از صفحهٔ جزئیات دنبال کن.",16,MUTED,false),lp(-1,75));
             for(UltimateFollowStore.Followed entry:followed){
                 FarsiPlexTitle item=new FarsiPlexTitle(entry.url,"series",entry.name);item.year=entry.year;
-                content.addView(button(entry.name,false,()->detail(item)),lp(-1,53));
+                if(!new UltimateKidMode(this).enabled()&&!new UltimateWatchlist(this).marked("hidden",item))content.addView(button(entry.name,false,()->detail(item)),lp(-1,53));
             }
             content.addView(button("بررسی قسمت‌های جدید",false,()->ultimateScanFollowed(true)),lp(230,48));
         }else{
@@ -1381,7 +1367,8 @@ public final class MainActivity extends Activity {
                 UltimateCatalogCache cache=new UltimateCatalogCache(this);
                 catalog.addAll(cache.read("movie"));catalog.addAll(cache.read("series"));
                 UltimateWatchlist marks=new UltimateWatchlist(this);
-                for(FarsiPlexTitle item:catalog)if(marks.marked("later",UltimateIdentity.contentKey(item)))items.add(item);
+                catalog.addAll(0,new SavedTitleStore(this).all());
+                for(FarsiPlexTitle item:catalog)if(marks.marked("later",item))items.add(item);
             }else items.addAll(favoriteItems());
             // Never collapse separately saved favorite source links: dedupe only the local later-view.
             items=ultimateVisible("later".equals(mode)?UltimateDiscovery.unique(items):items);
@@ -1446,7 +1433,7 @@ public final class MainActivity extends Activity {
         recommendSlot.setVisibility(preferences.getBoolean("home_recommendations",true)?View.VISIBLE:View.GONE);
         if(focus!=null){View v=root.findViewWithTag(focus);if(v!=null)v.requestFocus();}
     }
-    private void switchProfile(String id){new ProfileStore(this).select(id);preferences=ProfileStore.data(this,"pooyan_farsiplex_v04");returnView=null;parentSeries=null;detailRequest++;home();}
+    private void switchProfile(String id){new ProfileStore(this).select(id);preferences=ProfileStore.data(this,"pooyan_farsiplex_v04");streams=new LocalStreams(this);returnView=null;parentSeries=null;detailRequest++;home();}
     private void chooseProfile(boolean manage){
         ProfileStore profiles=new ProfileStore(this);JSONArray list=profiles.list();
         begin("profiles");title("پروفایل‌ها","هر پروفایل فهرست، تنظیمات و پیشرفت تماشای خودش را دارد.");
@@ -1466,7 +1453,7 @@ public final class MainActivity extends Activity {
             TextView state=text(active?"پروفایل فعال":"انتخاب پروفایل",12,active?0xFFD9D0FF:MUTED,false);state.setGravity(Gravity.CENTER);
             card.addView(state,lp(-1,28));
             card.setOnFocusChangeListener((v,focus)->{card.setBackground(shape(focus?0xFF2A2250:active?0xFF1E2433:PANEL,20,focus||active));card.setScaleX(focus?1.045f:1f);card.setScaleY(focus?1.045f:1f);});
-            card.setOnClickListener(v->{if(manage&&active)editProfile(id);else switchProfile(id);});TvUi.remoteClick(card);
+            card.setOnClickListener(v->{if(manage&&active)editProfile(id);else if(!active&&new UltimateKidMode(this).enabled())requireSettingsPin(()->switchProfile(id));else switchProfile(id);});TvUi.remoteClick(card);
             if(active)card.postDelayed(card::requestFocus,80);
             LinearLayout.LayoutParams cp=lp(210,190);cp.rightMargin=dp(14);row.addView(card,cp);inRow++;
         }
@@ -1475,7 +1462,14 @@ public final class MainActivity extends Activity {
         actions.addView(button("ویرایش پروفایل فعال",false,()->editProfile(profiles.active())),lp(245,50));gap(actions,10);
         actions.addView(button("بازگشت به خانه",false,this::home),lp(190,50));
     }
-    private void editProfile(String id){
+    private void requireSettingsPin(Runnable action){
+        if(!ParentalPin.active(this)){action.run();return;}
+        EditText input=pinInput();
+        new AlertDialog.Builder(this).setTitle("PIN تنظیمات").setView(input).setNegativeButton("لغو",null)
+           .setPositiveButton("تأیید",(d,n)->{if(ParentalPin.verify(this,input.getText().toString()))action.run();else Toast.makeText(this,pinFailureMessage(),Toast.LENGTH_LONG).show();}).show();
+    }
+    private void editProfile(String id){requireSettingsPin(()->editProfileUnlocked(id));}
+    private void editProfileUnlocked(String id){
         ProfileStore store=new ProfileStore(this);EditText name=new EditText(this);name.setSingleLine(true);name.setHint("نام پروفایل، حداکثر ۳۰ حرف");final int[] avatar={0};
         JSONArray list=store.list();for(int i=0;i<list.length();i++){JSONObject o=list.optJSONObject(i);if(o.optString("id").equals(id)){name.setText(o.optString("name"));avatar[0]=o.optInt("avatar");}}
         AlertDialog dialog=new AlertDialog.Builder(this).setTitle(id==null?"پروفایل جدید":"نام و نشان پروفایل").setView(name)
@@ -1490,10 +1484,15 @@ public final class MainActivity extends Activity {
                 .setNegativeButton("لغو",null)
                 .setPositiveButton("ورود",(d,w)->{
                     if(ParentalPin.verify(this,input.getText().toString()))settingsUnlocked();
-                    else Toast.makeText(this,"PIN نادرست است",Toast.LENGTH_LONG).show();
+                    else Toast.makeText(this,pinFailureMessage(),Toast.LENGTH_LONG).show();
                 }).show();return;
         }
         settingsUnlocked();
+    }
+    /** Wrong PIN, or the temporary lock-out that follows repeated wrong attempts. */
+    private String pinFailureMessage(){
+        long wait=ParentalPin.lockRemainingMs(this);
+        return wait>0?"تلاش‌های ناموفق زیاد بود؛ "+PinThrottle.describe(wait)+" دیگر دوباره امتحان کن":"PIN نادرست است";
     }
     private EditText pinInput(){EditText input=new EditText(this);
         input.setSingleLine(true);input.setInputType(InputType.TYPE_CLASS_NUMBER|InputType.TYPE_NUMBER_VARIATION_PASSWORD);
@@ -1505,7 +1504,7 @@ public final class MainActivity extends Activity {
                 .setMessage("PIN فعلی را وارد کن. این قفل، رده‌بندی سنی محتوا نیست.")
                 .setView(input).setNegativeButton("لغو",null)
                 .setPositiveButton("حذف قفل",(d,w)->Toast.makeText(this,
-                    ParentalPin.clear(this,input.getText().toString())?"قفل برداشته شد":"PIN نادرست است",Toast.LENGTH_LONG).show())
+                    ParentalPin.clear(this,input.getText().toString())?"قفل برداشته شد":pinFailureMessage(),Toast.LENGTH_LONG).show())
                 .show();return;
         }
         EditText first=pinInput();
@@ -1570,7 +1569,7 @@ public final class MainActivity extends Activity {
                 if(!StremioAddonRepository.configure(this,input.getText().toString())){
                     Toast.makeText(this,"آدرس معتبر HTTPS با مسیر /manifest.json وارد کن.",Toast.LENGTH_LONG).show();return;
                 }
-                source.invalidate();home();
+                source.invalidate();loadedMovies.clear();loadedSeries.clear();new UltimateCatalogCache(this).clear();home();
             }).show();
     }
     private void settingsUnlocked(){
@@ -1628,7 +1627,7 @@ public final class MainActivity extends Activity {
             if(n==0)startActivity(new Intent(this,MaintenanceActivity.class));
             else if(n==1)transfer(false);
             else if(n==2)transfer(true);
-            else if(BuildConfig.DEBUG&&n==3){source.setExperimentalCatalogEnabled(!source.experimentalCatalogEnabled());home();}
+            else if(BuildConfig.DEBUG&&n==3){source.setExperimentalCatalogEnabled(!source.experimentalCatalogEnabled());loadedMovies.clear();loadedSeries.clear();new UltimateCatalogCache(this).clear();home();}
             else legacySettingsUnlocked();
         }).setNegativeButton("بازگشت",(d,n)->settingsUnlocked()).show();
     }
@@ -1656,7 +1655,7 @@ public final class MainActivity extends Activity {
         List<FarsiPlexTitle> out=new ArrayList<>();UltimateKidMode kids=new UltimateKidMode(this);
         UltimateWatchlist list=new UltimateWatchlist(this);
         for(FarsiPlexTitle item:titles)if(item!=null&&kids.visible(item)&&
-            !list.marked("hidden",UltimateIdentity.contentKey(item)))out.add(item);
+            !list.marked("hidden",item))out.add(item);
         return out;
     }
     private void ultimateCollections(){
@@ -1669,8 +1668,8 @@ public final class MainActivity extends Activity {
                     UltimateDiscovery.collection(catalog,n==0?"comedy":n==1?"new":n==2?"classic":n==3?"top":"all");
                 if(n==7){ultimateChooseCollection();return;}
                 if(n==5||n==6){UltimateWatchlist states=new UltimateWatchlist(this);
-                    items=new ArrayList<>();for(FarsiPlexTitle item:catalog)
-                        if(new UltimateKidMode(this).visible(item)&&states.marked(n==5?"hidden":"later",UltimateIdentity.contentKey(item)))items.add(item);
+                    items=new ArrayList<>();catalog.addAll(0,new SavedTitleStore(this).all());for(FarsiPlexTitle item:catalog)
+                        if(new UltimateKidMode(this).visible(item)&&states.marked(n==5?"hidden":"later",item))items.add(item);
                 }else items=ultimateVisible(items);
                 begin("collections");title(labels[n],"فقط بر اساس اطلاعات دریافت‌شده و همین پروفایل");
                 if(items.isEmpty())content.addView(text("عنوانی در این مجموعه نیست.",17,MUTED,false),lp(-1,65));
@@ -1716,7 +1715,7 @@ public final class MainActivity extends Activity {
             if(manually)info("ابتدا یک سریال را دنبال کن.");return;
         }
         scanned.edit().putLong("last",now).apply();
-        final int limit=Math.min(6,all.size());final int[] finished={0},found={0};
+        final int limit=all.size();final int[] finished={0},found={0};
         for(int i=0;i<limit;i++){
             UltimateFollowStore.Followed f=all.get(i);
             FarsiPlexTitle item=new FarsiPlexTitle(f.url,"series",f.name);item.year=f.year;
@@ -1753,8 +1752,9 @@ public final class MainActivity extends Activity {
                 String title=names.get(n);
                 List<FarsiPlexTitle> catalog=new ArrayList<>(loadedMovies);catalog.addAll(loadedSeries);
                 List<FarsiPlexTitle> items=new ArrayList<>();
+                catalog.addAll(0,new SavedTitleStore(this).all());
                 for(FarsiPlexTitle item:catalog)
-                    if(new UltimateKidMode(this).visible(item)&&store.contains(title,UltimateIdentity.contentKey(item)))items.add(item);
+                    if(new UltimateKidMode(this).visible(item)&&store.contains(title,item))items.add(item);
                 begin("collections");title(title,"مجموعهٔ همین پروفایل");
                 if(items.isEmpty())content.addView(text("هنوز فیلمی به این مجموعه اضافه نشده است.",17,MUTED,false),lp(-1,70));
                 else showGrid(content,UltimateDiscovery.unique(items));
@@ -1770,25 +1770,25 @@ public final class MainActivity extends Activity {
             info("ابتدا از بخش مجموعه‌های شخصی یک مجموعه بساز.");ultimateChooseCollection();return;
         }
         String key=UltimateIdentity.contentKey(item);String[] opts=new String[names.size()];
-        for(int i=0;i<names.size();i++)opts[i]=names.get(i)+(store.contains(names.get(i),key)?" ✓":"");
+        for(int i=0;i<names.size();i++)opts[i]=names.get(i)+(store.contains(names.get(i),item)?" ✓":"");
         new AlertDialog.Builder(this).setTitle("افزودن به مجموعه")
             .setItems(opts,(d,n)->{
-                String name=names.get(n);store.set(name,key,!store.contains(name,key));
+                String name=names.get(n);new SavedTitleStore(this).remember(item);store.set(name,item,!store.contains(name,item));
                 info("فهرست "+name+" به‌روز شد.");
             }).setNegativeButton("لغو",null).show();
     }
     private void ultimateTitleOptions(FarsiPlexTitle item){
         UltimateWatchlist marks=new UltimateWatchlist(this);
         String contentId=UltimateIdentity.contentKey(item);
-        String[] choices={marks.marked("later",contentId)?"حذف از بعداً ببینم":"ذخیره برای بعداً",
-            marks.marked("hidden",contentId)?"نمایش دوباره در کاتالوگ":"پنهان کردن این عنوان",
-            marks.marked("dislike",contentId)?"حذف از فهرست نامطلوب":"این عنوان رو پیشنهاد نده",
+        String[] choices={marks.marked("later",item)?"حذف از بعداً ببینم":"ذخیره برای بعداً",
+            marks.marked("hidden",item)?"نمایش دوباره در کاتالوگ":"پنهان کردن این عنوان",
+            marks.marked("dislike",item)?"حذف از فهرست نامطلوب":"این عنوان رو پیشنهاد نده",
             "منابع شناخته‌شده", "افزودن به مجموعهٔ شخصی"};
         new AlertDialog.Builder(this).setTitle(item.name).setItems(choices,(d,n)->{
             if(n==3){ultimateChooseSource(item);return;}
             if(n==4){ultimateAddToCollection(item);return;}
             String kind=n==0?"later":n==1?"hidden":"dislike";
-            marks.mark(kind,contentId,!marks.marked(kind,contentId));
+            new SavedTitleStore(this).remember(item);marks.mark(kind,item,!marks.marked(kind,item));
             info("تنظیم این عنوان برای پروفایل فعال ذخیره شد.");
         }).setNegativeButton("بازگشت",null).show();
     }
@@ -1808,15 +1808,16 @@ public final class MainActivity extends Activity {
             }).show();
     }
     private void historyScreen(){
+        if(new UltimateKidMode(this).enabled()){info("تاریخچه در حالت خانوادگی پنهان است.");return;}
         begin("history");title("تاریخچهٔ تماشا","از تاریخچهٔ بازدید صفحات جداست؛ فقط همین پروفایل");LibraryStore library=new LibraryStore(this);
         content.addView(button("موارد تمام‌شده",false,()->historyEntries(library.completed(),true)),lp(240,50));
         content.addView(button("پاک‌کردن تاریخچه",false,()->new AlertDialog.Builder(this).setTitle("تاریخچه، پایان‌ها و ادامهٔ تماشا پاک شوند؟").setMessage("علاقه‌مندی‌ها باقی می‌مانند.").setNegativeButton("لغو",null).setPositiveButton("پاک‌کردن",(d,w)->{library.clearHistory();new UltimateProgressStore(this).clearAll();historyScreen();}).show()),lp(240,50));
         renderHistory(library.watched());
     }
-    private void historyEntries(List<LibraryStore.Entry> list,boolean completed){begin("history");title(completed?"تمام‌شده‌ها":"تاریخچه","");renderHistory(list);}
+    private void historyEntries(List<LibraryStore.Entry> list,boolean completed){if(new UltimateKidMode(this).enabled())return;begin("history");title(completed?"تمام‌شده‌ها":"تاریخچه","");renderHistory(list);}
     private void renderHistory(List<LibraryStore.Entry> list){
         if(list.isEmpty())content.addView(text("هنوز چیزی تماشا نشده است.",16,MUTED,false),lp(-1,65));
-        for(LibraryStore.Entry e:list)content.addView(button(e.title+" · "+PlaybackResumePolicy.time(e.positionMs),false,()->new AlertDialog.Builder(this).setTitle(e.title).setItems(new String[]{"بازکردن عنوان","حذف فقط این مورد"},(d,n)->{if(n==1){new LibraryStore(this).forget(e.pageUrl,e.url);historyScreen();}else if(DataTransfer.page(e.pageUrl)){String kind=FarsiPlexUrlPolicy.mediaType(e.pageUrl);if(!ArchiveMoviesRepository.safePage(e.pageUrl).isEmpty())kind="movie";if(kind.isEmpty())kind=e.pageUrl.contains("/episodes/")?"episode":e.pageUrl.contains("/series")?"series":"movie";detail(new FarsiPlexTitle(e.pageUrl,kind,e.title));}else play(e.title,e.url,e.pageUrl);}).show()),lp(-1,60));
+        for(LibraryStore.Entry e:list)content.addView(button(e.title+" · "+PlaybackResumePolicy.time(e.positionMs),false,()->new AlertDialog.Builder(this).setTitle(e.title).setItems(new String[]{"بازکردن عنوان","حذف فقط این مورد"},(d,n)->{if(n==1){new LibraryStore(this).forget(e.pageUrl,e.url);new UltimateProgressStore(this).forgetPage(e.pageUrl);historyScreen();}else if(DataTransfer.page(e.pageUrl)){String kind=FarsiPlexUrlPolicy.mediaType(e.pageUrl);if(!ArchiveMoviesRepository.safePage(e.pageUrl).isEmpty())kind="movie";if(kind.isEmpty())kind=e.pageUrl.contains("/episodes/")?"episode":e.pageUrl.contains("/series")?"series":"movie";detail(new FarsiPlexTitle(e.pageUrl,kind,e.title));}else play(e.title,e.url,e.pageUrl);}).show()),lp(-1,60));
     }
     private void voiceSearch(){
         Intent speech=new Intent(android.speech.RecognizerIntent.ACTION_RECOGNIZE_SPEECH);speech.putExtra(android.speech.RecognizerIntent.EXTRA_LANGUAGE_MODEL,android.speech.RecognizerIntent.LANGUAGE_MODEL_FREE_FORM);speech.putExtra(android.speech.RecognizerIntent.EXTRA_LANGUAGE,ProfileStore.data(this,"player_preferences").getString("voice","fa-IR"));speech.putExtra(android.speech.RecognizerIntent.EXTRA_PROMPT,"نام فیلم یا سریال");
@@ -1832,11 +1833,11 @@ public final class MainActivity extends Activity {
         if((request!=EXPORT&&request!=IMPORT)||result!=RESULT_OK||data==null||data.getData()==null)return;
         android.net.Uri uri=data.getData();String transferProfile=new ProfileStore(this).active();SharedPreferences snapshot=preferences;LibraryStore library=new LibraryStore(this);
         if(request==EXPORT){localIo.execute(()->{try(java.io.OutputStream out=getContentResolver().openOutputStream(uri)){if(out==null)throw new java.io.IOException();out.write(DataTransfer.exportData(snapshot,library).getBytes(java.nio.charset.StandardCharsets.UTF_8));runOnUiThread(()->Toast.makeText(this,"خروجی بدون توکن و لینک رسانه ذخیره شد",Toast.LENGTH_LONG).show());}catch(Exception e){runOnUiThread(()->Toast.makeText(this,"ذخیرهٔ فایل انجام نشد",Toast.LENGTH_LONG).show());}});}
-        else localIo.execute(()->{try(java.io.InputStream in=getContentResolver().openInputStream(uri);java.io.ByteArrayOutputStream out=new java.io.ByteArrayOutputStream()){if(in==null)throw new java.io.IOException();byte[] b=new byte[4096];int n;while((n=in.read(b))!=-1){if(out.size()+n>262144)throw new java.io.IOException();out.write(b,0,n);}String raw=out.toString("UTF-8");runOnUiThread(()->{if(destroyed||!transferProfile.equals(new ProfileStore(this).active()))return;new AlertDialog.Builder(this).setTitle("دادهٔ فایل با همین پروفایل ادغام شود؟").setMessage("این روش به دادهٔ خصوصی v0.5.1 دسترسی ندارد. فقط فایل خروجی سازگار پذیرفته می‌شود؛ دادهٔ فعلی پاک نمی‌شود.").setNegativeButton("لغو",null).setPositiveButton("ادغام",(d,w)->localIo.execute(()->{try{if(!transferProfile.equals(new ProfileStore(this).active()))return;DataTransfer.importData(raw,snapshot,library);runOnUiThread(()->{if(!destroyed)home();});}catch(Exception e){runOnUiThread(()->Toast.makeText(this,"فایل معتبر یا سازگار نیست؛ کلید و لینک خصوصی وارد نمی‌شود",Toast.LENGTH_LONG).show());}})).show();});}catch(Exception e){runOnUiThread(()->Toast.makeText(this,"خواندن فایل انجام نشد یا بیش از حد بزرگ است",Toast.LENGTH_LONG).show());}});
+        else localIo.execute(()->{try(java.io.InputStream in=getContentResolver().openInputStream(uri);java.io.ByteArrayOutputStream out=new java.io.ByteArrayOutputStream()){if(in==null)throw new java.io.IOException();byte[] b=new byte[4096];int n;while((n=in.read(b))!=-1){if(out.size()+n>DataTransfer.MAX_BYTES)throw new java.io.IOException();out.write(b,0,n);}String raw=out.toString("UTF-8");runOnUiThread(()->{if(destroyed||!transferProfile.equals(new ProfileStore(this).active()))return;new AlertDialog.Builder(this).setTitle("دادهٔ فایل با همین پروفایل ادغام شود؟").setMessage("این روش به دادهٔ خصوصی v0.5.1 دسترسی ندارد. فقط فایل خروجی سازگار پذیرفته می‌شود؛ دادهٔ فعلی پاک نمی‌شود.").setNegativeButton("لغو",null).setPositiveButton("ادغام",(d,w)->localIo.execute(()->{try{if(!transferProfile.equals(new ProfileStore(this).active()))return;DataTransfer.importData(raw,snapshot,library);runOnUiThread(()->{if(!destroyed)home();});}catch(Exception e){runOnUiThread(()->Toast.makeText(this,"فایل معتبر یا سازگار نیست؛ کلید و لینک خصوصی وارد نمی‌شود",Toast.LENGTH_LONG).show());}})).show();});}catch(Exception e){runOnUiThread(()->Toast.makeText(this,"خواندن فایل انجام نشد یا بیش از حد بزرگ است",Toast.LENGTH_LONG).show());}});
     }
     @Override protected void onResume(){
         super.onResume();scheduleHeroRotation();
-        if(returnedFromPlayer){returnedFromPlayer=false;if("home".equals(screen))addContinueWatching();}
+        if(returnedFromPlayer){returnedFromPlayer=false;if("home".equals(screen))addContinueWatching();else if("detail".equals(screen)&&selected!=null)showDetail(selected,true);}
     }
     @Override protected void onStop(){
         heroHandler.removeCallbacks(rotateHero);

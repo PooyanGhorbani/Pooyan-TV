@@ -16,7 +16,12 @@ import java.util.concurrent.Executors;
 public final class CatalogImages {
     private final Activity activity;
     private final ExecutorService pool=Executors.newFixedThreadPool(3);
-    private final LruCache<String,Bitmap> memory=new LruCache<String,Bitmap>(14*1024){
+    /** One eighth of the app heap, kept between 12 and 48 MB, so low-memory TVs are not starved and big ones cache more. */
+    private static int cacheKilobytes(){
+        long eighth=Runtime.getRuntime().maxMemory()/8/1024;
+        return (int)Math.max(12*1024L,Math.min(48*1024L,eighth));
+    }
+    private final LruCache<String,Bitmap> memory=new LruCache<String,Bitmap>(cacheKilobytes()){
         @Override protected int sizeOf(String k,Bitmap b){return Math.max(1,b.getByteCount()/1024);}
     };
     private static final java.util.Set<CatalogImages> INSTANCES =
@@ -69,10 +74,14 @@ public final class CatalogImages {
             try(InputStream input=con.getInputStream();ByteArrayOutputStream out=new ByteArrayOutputStream()){
                 byte[] chunk=new byte[8192];int n;while((n=input.read(chunk))!=-1){if(out.size()+n>2200000)return null;out.write(chunk,0,n);}
                 byte[] bytes=out.toByteArray();BitmapFactory.Options opts=new BitmapFactory.Options();opts.inJustDecodeBounds=true;BitmapFactory.decodeByteArray(bytes,0,bytes.length,opts);
-                opts.inSampleSize=1;while(opts.outWidth/opts.inSampleSize>900||opts.outHeight/opts.inSampleSize>900)opts.inSampleSize*=2;
+                opts.inSampleSize=1;while(opts.outWidth/opts.inSampleSize>720||opts.outHeight/opts.inSampleSize>1080)opts.inSampleSize*=2;
                 opts.inJustDecodeBounds=false;return BitmapFactory.decodeByteArray(bytes,0,bytes.length,opts);
             }
-        }catch(Exception ignored){return null;}finally{if(con!=null)con.disconnect();}
+        }catch(OutOfMemoryError oom){
+            memory.evictAll();android.util.Log.w("CatalogImages","Out of memory while decoding a poster; cache cleared");return null;
+        }catch(Exception e){
+            android.util.Log.d("CatalogImages","Poster download failed: "+e.getClass().getSimpleName());return null;
+        }finally{if(con!=null)con.disconnect();}
     }
     public void close(){pool.shutdownNow();}
 }

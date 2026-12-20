@@ -1,0 +1,174 @@
+name: Pooyan TV CI (tests, lint, debug APK)
+
+# Replaces the per-version validation/debug workflows (see .github/workflows-archive/README.md).
+# Release pipelines (build-apk, build-v070, build-v071, build-v075) are unchanged.
+on:
+  push:
+    branches: ['main', 'dev/**', 'ui/**', 'release/**', 'fix/**']
+    paths-ignore: ['**/*.md', 'docs/**']
+  pull_request:
+  workflow_dispatch:
+    inputs:
+      run_emulator:
+        description: 'Also run the Android TV emulator D-pad tests (slow)'
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  worker:
+    name: Resolver Worker tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Worker unit tests (no deployment, no secrets)
+        run: node --test resolver-worker/resolver.test.mjs
+
+  android:
+    name: Unit tests, lint, debug APK
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    outputs:
+      persistent_key: ${{ steps.key.outputs.persistent }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: platform-tools
+      - name: Install SDK platform and build tools (pinned in app/build.gradle)
+        run: |
+          yes | sdkmanager --licenses > /dev/null || true
+          sdkmanager 'platforms;android-35' 'build-tools;35.0.0'
+      - uses: gradle/actions/setup-gradle@v4        # uses the pinned Gradle Wrapper (8.9)
+      - name: Restore optional persistent preview signing key
+        id: key
+        shell: bash
+        env:
+          PREVIEW_KEYSTORE_BASE64: ${{ secrets.POOYAN_PREVIEW_KEYSTORE_BASE64 }}
+        run: |
+          set -euo pipefail
+          if [ -n "$PREVIEW_KEYSTORE_BASE64" ]; then
+            printf '%s' "$PREVIEW_KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/pooyan-preview.jks"
+            echo "POOYAN_PREVIEW_SIGNING_STORE_FILE=$RUNNER_TEMP/pooyan-preview.jks" >> "$GITHUB_ENV"
+            echo "persistent=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "persistent=false" >> "$GITHUB_OUTPUT"
+            echo '::warning::No persistent preview key: this APK cannot upgrade an installed preview in place.'
+          fi
+      - name: JVM unit tests (incl. Robolectric D-pad / focus tests)
+        run: ./gradlew --no-daemon --stacktrace testDebugUnitTest
+      - name: Android lint
+        run: ./gradlew --no-daemon --stacktrace lintDebug
+      - name: Assemble debug APK
+        env:
+          POOYAN_PREVIEW_KEYSTORE_PASSWORD: ${{ secrets.POOYAN_PREVIEW_KEYSTORE_PASSWORD }}
+          POOYAN_PREVIEW_KEY_ALIAS: ${{ secrets.POOYAN_PREVIEW_KEY_ALIAS }}
+          POOYAN_PREVIEW_KEY_PASSWORD: ${{ secrets.POOYAN_PREVIEW_KEY_PASSWORD }}
+        run: ./gradlew --no-daemon --stacktrace assembleDebug assembleDebugAndroidTest
+      - name: Verify APK identity and checksum
+        shell: bash
+        run: |
+          set -euo pipefail
+          apk=app/build/outputs/apk/debug/app-debug.apk
+          test -s "$apk"
+          name=$(sed -n "s/.*versionName '\(.*\)'.*/\1/p" app/build.gradle | head -n1)
+          code=$(sed -n "s/.*versionCode \([0-9]*\).*/\1/p" app/build.gradle | head -n1)
+          "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging "$apk" > badging.txt
+          head -n 1 badging.txt
+          grep -F "package: name='com.pooyan.namakadetv.dev083catalog' versionCode='$code' versionName='$name'" badging.txt
+          mkdir -p dist
+          cp "$apk" "dist/Pooyan-TV-v$name-preview.apk"
+          (cd dist && sha256sum "Pooyan-TV-v$name-preview.apk" > SHA256SUMS.txt && cat SHA256SUMS.txt)
+      - name: Verify the preview signing certificate (only with the persistent key)
+        if: ${{ steps.key.outputs.persistent == 'true' }}
+        shell: bash
+        env:
+          POOYAN_PREVIEW_KEYSTORE_PASSWORD: ${{ secrets.POOYAN_PREVIEW_KEYSTORE_PASSWORD }}
+          POOYAN_PREVIEW_KEY_ALIAS: ${{ secrets.POOYAN_PREVIEW_KEY_ALIAS }}
+        run: |
+          set -euo pipefail
+          apk=app/build/outputs/apk/debug/app-debug.apk
+          actual=$("$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --print-certs "$apk" | sed -n 's/^Signer #1 certificate SHA-256 digest: //p' | head -n 1)
+          expected=$(keytool -list -v -keystore "$POOYAN_PREVIEW_SIGNING_STORE_FILE" \
+            -alias "$POOYAN_PREVIEW_KEY_ALIAS" -storepass "$POOYAN_PREVIEW_KEYSTORE_PASSWORD" \
+            | awk '/SHA256:/{sub(/.*SHA256: /, ""); gsub(/:/, ""); print tolower($0); exit}')
+          test -n "$actual" && test -n "$expected" && test "$actual" = "$expected"
+          printf '%s\n' "$actual" > dist/SIGNING_CERT_SHA256.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Pooyan-TV-debug-apk
+          path: dist/*
+          retention-days: 30
+          if-no-files-found: error
+      - name: Save test and lint reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: unit-and-lint-reports
+          path: |
+            app/build/reports/tests/**
+            app/build/test-results/**
+            app/build/reports/lint-results-*
+          if-no-files-found: ignore
+          retention-days: 14
+
+  emulator-dpad:
+    name: Android TV emulator (manual)
+    if: ${{ github.event_name == 'workflow_dispatch' && inputs.run_emulator }}
+    needs: android
+    runs-on: ubuntu-24.04
+    timeout-minutes: 50
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: platform-tools
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'                    # tools/ci scripts call `gradle`
+      - run: sudo chmod 666 /dev/kvm
+      - name: Generate local HLS fixture
+        run: |
+          sudo apt-get update && sudo apt-get install -y ffmpeg
+          mkdir -p app/src/debug/assets/pooyan-test
+          ffmpeg -hide_banner -loglevel error -f lavfi -i testsrc2=size=320x180:rate=24 -f lavfi -i sine=frequency=440 -t 8 -c:v libx264 -profile:v baseline -g 48 -pix_fmt yuv420p -c:a aac -hls_time 2 -hls_list_size 0 app/src/debug/assets/pooyan-test/index.m3u8
+      - uses: reactivecircus/android-emulator-runner@v2
+        env:
+          POOYAN_DIAGNOSTICS_DIR: ${{ runner.temp }}/pooyan-tv-diagnostics
+        with:
+          api-level: 34
+          target: android-tv
+          arch: x86
+          profile: tv_1080p
+          disable-animations: true
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none -camera-front none -memory 3072 -cores 2 -no-snapshot
+          pre-emulator-launch-script: bash tools/ci/capture-emulator-output.sh
+          script: bash tools/ci/run-tv-instrumentation.sh full
+      - name: Save instrumented reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: tv-emulator-reports
+          path: |
+            app/build/reports/androidTests/**
+            app/build/outputs/androidTest-results/**
+            ${{ runner.temp }}/pooyan-tv-diagnostics/**
+          if-no-files-found: ignore

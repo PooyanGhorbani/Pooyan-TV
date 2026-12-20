@@ -4,6 +4,13 @@ import java.util.Locale;
 /** Tight host allowlist for cover art, not a general web proxy. */
 public final class ImageUrlPolicy {
     private ImageUrlPolicy(){}
+    static boolean movielandPosterAllowed(URI uri) {
+        return ("image.movieland.af".equals(uri.getHost()) || "cdn1.movieland.af".equals(uri.getHost()))
+                && uri.getRawPath() != null && uri.getRawPath().matches("/images/\\d{4}/[a-zA-Z0-9._-]+\\.(?:jpg|jpeg|png|webp)")
+                && uri.getRawQuery() == null;
+    }
+
+
     public static boolean allowed(String url){
         if(url==null||url.isEmpty()||url.length()>1800)return false;
         try{
@@ -11,7 +18,7 @@ public final class ImageUrlPolicy {
             if(!"https".equalsIgnoreCase(u.getScheme())||u.getPort()!=-1||u.getUserInfo()!=null||u.getFragment()!=null)return false;
             String host=u.getHost();if(host==null)return false;
             host=host.toLowerCase(Locale.ROOT);
-            if(MovielandCatalog.posterAllowed(u))return true;
+            if(movielandPosterAllowed(u))return true;
             if(!host.equals("farsiplex.com")&&!host.equals("www.farsiplex.com")
                 &&!host.equals("namakadeh.com")&&!host.equals("namakade.com")
                 &&!host.equals("media.negahestan.com")

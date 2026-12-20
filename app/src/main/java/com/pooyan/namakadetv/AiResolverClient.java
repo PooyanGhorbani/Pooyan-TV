@@ -20,8 +20,9 @@ public final class AiResolverClient {
             String found="", message="";HttpURLConnection connection=null;
             try {
                 String origin=AiResolverUrlPolicy.normalize(endpoint);
-                if(origin.isEmpty()||accessCode==null||accessCode.trim().length()<12||!FarsiPlexUrlPolicy.mediaType(page).matches("movie|series|episode"))
+                if(origin.isEmpty()||accessCode==null||(accessCode.trim().length()<24||accessCode.trim().length()>256)||!FarsiPlexUrlPolicy.mediaType(page).matches("movie|series|episode"))
                     throw new IllegalArgumentException("آدرس سرویس یا کد اتصال معتبر نیست.");
+                NetworkGuard.requirePublicUrl(origin);
                 connection=(HttpURLConnection)new URL(origin+"/resolve").openConnection();
                 connection.setRequestMethod("POST");
                 connection.setInstanceFollowRedirects(false);

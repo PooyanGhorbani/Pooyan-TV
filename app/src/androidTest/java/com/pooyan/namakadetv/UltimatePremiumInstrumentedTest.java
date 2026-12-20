@@ -21,7 +21,7 @@ public class UltimatePremiumInstrumentedTest {
     @Test public void homeHasRemoteFocusableSurpriseAndStableNavigation(){
         try(ActivityScenario<MainActivity> scenario=ActivityScenario.launch(MainActivity.class)){
             scenario.onActivity(a->{
-                TextView surprise=find(a.getWindow().getDecorView(),"سورپرایزم کن");
+                TextView surprise=find(a.getWindow().getDecorView(),"امشب چی ببینم؟");
                 assertNotNull("Premium discovery control must exist",surprise);
                 assertTrue("Discovery button must be remote focusable",surprise.isFocusable());
                 assertNotNull("Home navigation must exist",find(a.getWindow().getDecorView(),"خانه"));
