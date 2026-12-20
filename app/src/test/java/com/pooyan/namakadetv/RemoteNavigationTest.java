@@ -241,4 +241,22 @@ public class RemoteNavigationTest {
             }
         }
     }
+
+    @Test public void inconclusiveProviderLinkOpensOnlyOnExplicitClick() throws Exception {
+        FarsiPlexTitle item=new FarsiPlexTitle("https://farsiplex.com/movie/fixture/","movie","Fixture");
+        String url="https://pl.farsiplex.buzz/movies/fixture.720.mp4?md5=test-only";
+        item.trialStreams.add(new PlaybackCandidate(url,item.url,720,false));
+        call("detail",new Class[]{FarsiPlexTitle.class},item);
+        View decor=activity.getWindow().getDecorView();
+        android.widget.TextView primary=decor.findViewWithTag("detail-primary");
+        assertTrue(primary.getText().toString().contains("آزمایش پخش"));
+        assertNotNull(decor.findViewWithTag("detail-manual"));
+        assertNull(org.robolectric.Shadows.shadowOf(activity).getNextStartedActivity());
+        assertTrue(primary.performClick());
+        Intent player=org.robolectric.Shadows.shadowOf(activity).getNextStartedActivity();
+        assertNotNull(player);
+        assertEquals(PlayerActivity.class.getName(),player.getComponent().getClassName());
+        assertEquals(url,player.getStringExtra(PlayerActivity.EXTRA_URL));
+        assertNull(new LocalStreams(activity).get("farsiplex:"+item.url));
+    }
 }

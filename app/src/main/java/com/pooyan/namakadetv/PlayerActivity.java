@@ -774,7 +774,8 @@ public final class PlayerActivity extends Activity {
         final int generation=playbackGeneration;
         switching=true;stateView.setText("در حال بررسی منبع جایگزین…");
         handler.postDelayed(()->{if(generation!=playbackGeneration)return;if(stopping||isFinishing()){switching=false;return;}verifier.execute(()->{
-            MediaProbe.Result probe=MediaProbe.inspect(next.url);
+            boolean provider=MediaProbe.providerMedia(next.url) && !FarsiPlexUrlPolicy.mediaType(next.page).isEmpty();
+            MediaProbe.Result probe=MediaProbe.inspect(next.url,provider,8000);
             runOnUiThread(()->{if(generation!=playbackGeneration)return;switching=false;if(stopping||isFinishing())return;
                 if(!probe.valid){currentCandidate=next;failover(probe.failure);return;}
                 currentCandidate=next;streamUrl=next.url;pendingPosition=position;resumePlayWhenReady=playing;

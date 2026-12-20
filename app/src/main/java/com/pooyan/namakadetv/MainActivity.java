@@ -873,7 +873,8 @@ public final class MainActivity extends Activity {
         String key="farsiplex:"+item.url;
         String custom=streams.get(key);
         String url=custom!=null?custom:item.publicStream;
-        String primaryLabel=url!=null&&!url.isEmpty()?(resume!=null?"▶  ادامهٔ تماشا":"▶  پخش"):
+        boolean trial=complete && custom==null && item.publicStream.isEmpty() && !item.trialStreams.isEmpty();
+        String primaryLabel=trial?"▶  آزمایش پخش":url!=null&&!url.isEmpty()?(resume!=null?"▶  ادامهٔ تماشا":"▶  پخش"):
             ("series".equals(item.kind)?"انتخاب قسمت":"+  افزودن لینک مجاز");
         boolean showAlternative=(url==null||url.isEmpty())&&!FarsiPlexUrlPolicy.mediaType(item.url).isEmpty()&&!"series".equals(item.kind);
         LinearLayout primaryRow=horizontal();primaryRow.setTag("detail-action-primary-row");controls.addView(primaryRow,lp(-1,48));
@@ -885,6 +886,8 @@ public final class MainActivity extends Activity {
             }else addStream(item);
         });
         if(url!=null&&!url.isEmpty())primaryAction.setOnClickListener(view->play(item.name,url,item.url));
+        else if(trial)primaryAction.setOnClickListener(view ->
+                play(item.name,item.trialStreams.get(0).url,item.url,item.trialStreams));
         primaryAction.setTag("detail-primary");primaryAction.setTextSize(14);
         primaryRow.addView(primaryAction,new LinearLayout.LayoutParams(0,dp(46),1f));
         gap(primaryRow,7);
@@ -915,6 +918,12 @@ public final class MainActivity extends Activity {
             });
             followAction.setTag("detail-follow");followAction.setTextSize(13);
             secondaryRow.addView(followAction,new LinearLayout.LayoutParams(0,dp(44),1.15f));
+        }
+        if(trial){
+            gap(secondaryRow,7);
+            TextView manual=button("افزودن لینک مجاز",false,()->addStream(item));
+            manual.setTag("detail-manual");manual.setTextSize(13);
+            secondaryRow.addView(manual,new LinearLayout.LayoutParams(0,dp(44),1f));
         }
         if(showAlternative){
             gap(secondaryRow,7);
@@ -1120,7 +1129,8 @@ public final class MainActivity extends Activity {
             }).show();
     }
     private void play(String title,String url){play(title,url,"");}
-    private void play(String title,String url,String page){
+    private void play(String title,String url,String page){play(title,url,page,null);}
+    private void play(String title,String url,String page,List<PlaybackCandidate> trials){
         if(!StreamDetector.isDirectMedia(url)){ultimateManualRequest="";Toast.makeText(this,"منبع پخش معتبر نیست",Toast.LENGTH_LONG).show();return;}
         Intent intent=new Intent(this,PlayerActivity.class);
         intent.putExtra("ultimate_manual",ultimateManualRequest);ultimateManualRequest="";
@@ -1130,7 +1140,8 @@ public final class MainActivity extends Activity {
         intent.putExtra(PlayerActivity.EXTRA_TITLE,title);intent.putExtra(PlayerActivity.EXTRA_URL,url);
         if(StreamDetector.isHttpsUrl(page))intent.putExtra(PlayerActivity.EXTRA_PAGE_URL,page);
         List<PlaybackCandidate> candidates=new ArrayList<>();
-        if(selected!=null&&selected.url.equals(page))candidates.addAll(selected.candidates);
+        if(trials!=null)candidates.addAll(trials);
+        else if(selected!=null&&selected.url.equals(page))candidates.addAll(selected.candidates);
         if(!candidates.isEmpty()){
             String last=new UltimateSourceStore(this).lastGood(UltimateIdentity.contentKey(selected));
             candidates=UltimateSourceChoice.rank(candidates,UltimateIdentity.sourceFingerprint(intent.getStringExtra("ultimate_manual")),last,1080);

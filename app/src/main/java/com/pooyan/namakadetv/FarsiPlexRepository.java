@@ -18,12 +18,15 @@ public final class FarsiPlexRepository {
     private final ExecutorService executor=Executors.newFixedThreadPool(2);
     public FarsiPlexRepository(Activity activity){this.activity=activity;}
     private Document fetch(String url)throws IOException{
+        return fetch(url, Jsoup.newSession(), FarsiPlexPlayback.deadline());
+    }
+    private Document fetch(String url, Connection session, long deadline)throws IOException{
         String current=FarsiPlexUrlPolicy.normalize(FarsiPlexUrlPolicy.SITE,url);
         if(current.isEmpty())throw new IOException("آدرس خارج از FarsiPlex است.");
         for(int hop=0;hop<3;hop++){
-            Connection.Response response=Jsoup.connect(current)
-                .userAgent("PooyanTV/0.4 (Android TV; public catalog client)")
-                .timeout(11000).maxBodySize(1_800_000).ignoreHttpErrors(true)
+            Connection.Response response=session.newRequest().url(current)
+                .userAgent(FarsiPlexPlayback.CLIENT)
+                .timeout(FarsiPlexPlayback.timeout(deadline,11000)).maxBodySize(1_800_000).ignoreHttpErrors(true)
                 .followRedirects(false).execute();
             int status=response.statusCode();
             if(status>=300&&status<400){
@@ -55,12 +58,17 @@ public final class FarsiPlexRepository {
         executor.execute(()->{
             FarsiPlexTitle res=item;String error=null;
             try{
-                Document document=fetch(item.url);
+                long deadline=FarsiPlexPlayback.deadline();
+                Connection session=Jsoup.newSession();
+                Document document=fetch(item.url,session,deadline);
                 res=FarsiPlexParser.details(document.outerHtml(),item.url,item.kind);
-                if(!res.publicStream.isEmpty()&&!MediaProbe.valid(res.publicStream))res.publicStream="";
+                if(!res.publicStream.isEmpty() && !MediaProbe.inspect(res.publicStream,
+                        MediaProbe.providerMedia(res.publicStream),FarsiPlexPlayback.timeout(deadline,6000)).valid)
+                    res.publicStream="";
                 if(res.publicStream.isEmpty()&&!"series".equals(item.kind)){
-                    FarsiPlexPlayback.Result playback=FarsiPlexPlayback.resolveDetailed(document);
+                    FarsiPlexPlayback.Result playback=FarsiPlexPlayback.resolveDetailed(document,session,deadline);
                     res.publicStream=playback.media;res.playbackError=playback.error;res.candidates.addAll(playback.candidates);
+                    res.trialStreams.addAll(playback.trials);
                 }
                 CatalogMetadata.inherit(res,item);
             }catch(Exception e){error="دریافت جزئیات ممکن نشد: "+e.getMessage();}

@@ -83,13 +83,13 @@ public final class UnifiedRepository {
  private void resolve(FarsiPlexTitle item,FarsiPlexRepository.DetailResult cb){if(!MovielandCatalog.kind(item.url).isEmpty())movieland.detail(item,cb);else if(archive.supports(item))archive.detail(item,cb);else if(addon.supports(item))addon.detail(item,cb);else if(secondary(item))alternate.detail(item,cb);else main.detail(item,cb);}
  public void detail(FarsiPlexTitle item,FarsiPlexRepository.DetailResult cb){
   final boolean[] done={false};final FarsiPlexTitle[] result={item};
-  handler.postDelayed(()->{if(!done[0]&&!closed){done[0]=true;if(result[0].publicStream.isEmpty())result[0].playbackError="مهلت بررسی منابع تمام شد؛ بعداً دوباره تلاش کنید.";cb.receive(result[0],null);}},35000);
+  handler.postDelayed(()->{if(!done[0]&&!closed){done[0]=true;if(result[0].publicStream.isEmpty()&&result[0].playbackError.isEmpty())result[0].playbackError="مهلت بررسی منابع تمام شد؛ بعداً دوباره تلاش کنید.";cb.receive(result[0],null);}},35000);
   resolve(item,(value,error)->{
    if(closed||done[0])return;result[0]=value==null?item:value;remember(result[0]);addCandidate(result[0],result[0]);
    List<FarsiPlexTitle> options=new ArrayList<>(item.alternatePages);
    for(FarsiPlexTitle alt:variants.getOrDefault(item.url,Collections.emptyList()))if(options.stream().noneMatch(v->v.url.equals(alt.url)))options.add(alt);
    if(options.isEmpty()){
-    if(result[0].publicStream.isEmpty()&&"movie".equals(item.kind)&&(!UltimateIdentity.trustedId(result[0]).isEmpty()||!result[0].year.isEmpty())
+    if(result[0].publicStream.isEmpty()&&result[0].trialStreams.isEmpty()&&"movie".equals(item.kind)&&(!UltimateIdentity.trustedId(result[0]).isEmpty()||!result[0].year.isEmpty())
         &&(secondary(item)||"movie".equals(FarsiPlexUrlPolicy.mediaType(item.url)))){
      searchOtherMovie(result[0],done,cb,error);return;
     }

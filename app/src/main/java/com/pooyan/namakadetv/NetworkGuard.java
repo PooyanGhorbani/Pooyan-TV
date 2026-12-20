@@ -24,6 +24,22 @@ public final class NetworkGuard {
     /** Test hook. */
     static void setResolver(Resolver value) { resolver = value == null ? InetAddress::getAllByName : value; }
 
+    /** Diagnostic only. Neither synthetic nor private IPs pass requirePublicUrl. */
+    static boolean providerUsesSyntheticDns() {
+        try {
+            for (String host : new String[]{"pl.farsiplex.buzz", "farsiplex.com"}) {
+                InetAddress[] answers = resolver.resolve(host);
+                if (answers == null || answers.length == 0) return false;
+                for (InetAddress answer : answers) {
+                    if (answer == null) return false;
+                    byte[] ip = answer.getAddress();
+                    if (ip.length != 4 || (ip[0] & 255) != 198 || (ip[1] & 254) != 18) return false;
+                }
+            }
+            return true;
+        } catch (UnknownHostException | SecurityException unavailable) { return false; }
+    }
+
     public static void requirePublicUrl(String url) throws IOException {
         String host;
         try { host = new URI(url.trim()).getHost(); } catch (Exception e) { throw new IOException("Invalid URL"); }

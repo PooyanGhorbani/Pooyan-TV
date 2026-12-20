@@ -11,6 +11,8 @@ public final class FarsiPlexTitle {
     public String stableId="";
     public final List<String> aliases=new ArrayList<>();
     public final List<PlaybackCandidate> candidates=new ArrayList<>();
+    // Display only on explicit user action. Never stored or used for automatic next-episode playback.
+    public final List<PlaybackCandidate> trialStreams=new ArrayList<>();
     public final List<Integer> availableSeasons=new ArrayList<>();
     public final List<FarsiPlexTitle> episodes=new ArrayList<>();
     public final List<FarsiPlexTitle> alternatePages=new ArrayList<>();
