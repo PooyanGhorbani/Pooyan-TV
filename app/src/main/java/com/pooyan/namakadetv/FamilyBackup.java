@@ -29,7 +29,12 @@ public final class FamilyBackup {
         if(group.equals("ultimate_saved_titles"))return key.matches("title_[0-9a-f]{64}")&&value instanceof String;
         if(group.equals("ultimate_watchlist"))return key.matches("(later|hidden|dislike)_[0-9a-f]{24}")&&value instanceof Boolean;
         if(group.equals("ultimate_collections"))return (key.equals("names")||key.matches("c_[0-9a-f]{28}"))&&value instanceof java.util.Set;
-        if(group.equals("ultimate_follows"))return key.matches("(f_|url_|name_|year_|seen_|new_)[0-9a-f]{24}")&&(value instanceof String||value instanceof Boolean||value instanceof Integer||value instanceof java.util.Set);
+        if(group.equals("ultimate_follows")){
+            if(key.matches("f_[0-9a-f]{24}"))return value instanceof Boolean;
+            if(key.matches("seen_[0-9a-f]{24}"))return value instanceof java.util.Set;
+            if(key.matches("new_[0-9a-f]{24}"))return value instanceof Integer&&(Integer)value>=0&&(Integer)value<=999;
+            return key.matches("(url_|name_|year_)[0-9a-f]{24}")&&value instanceof String&&((String)value).length()<=2048;
+        }
         return group.equals("ultimate_kids")&&key.equals("family_only")&&value instanceof Boolean;
     }
     private static JSONObject exportLists(Context c,String id)throws Exception{

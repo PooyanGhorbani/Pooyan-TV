@@ -49,7 +49,8 @@ public final class UltimateIdentity {
     public static String contentKey(FarsiPlexTitle item){
         if(item==null)return "";
         String trusted=trustedId(item);
-        if(!trusted.isEmpty())return item.kind+"|"+trusted;
+        // Some providers reuse the parent show's IMDb ID on all its episodes.
+        if(!trusted.isEmpty()&&!"episode".equals(item.kind))return item.kind+"|"+trusted;
         String name=norm(item.name);
         String year=item.year==null?"":item.year.trim();
         if(!"episode".equals(item.kind)&&YEAR.matcher(year).matches()&&!name.isEmpty())

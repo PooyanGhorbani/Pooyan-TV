@@ -36,6 +36,11 @@ public final class UltimateIdentityTest {
         a.season=b.season=1;a.episode=b.episode=1;
         assertFalse(UltimateIdentity.sameTitle(a,b));
     }
+    @Test public void sharedSeriesIdDoesNotOverwriteAnotherEpisode(){
+        FarsiPlexTitle a=t("https://a.test/show/1","episode","One",""), b=t("https://a.test/show/2","episode","Two","");
+        a.stableId=b.stableId="tt1234567";
+        assertNotEquals(UltimateIdentity.contentKey(a),UltimateIdentity.contentKey(b));
+    }
     @Test public void temporaryQueryTokensDoNotEnterContentKey(){
         FarsiPlexTitle a=t("https://a.test/movie?id=1&token=secret","movie","No Year",""),
             b=t("https://a.test/movie?token=new","movie","No Year","");

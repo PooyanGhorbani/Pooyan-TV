@@ -12,14 +12,14 @@ import org.robolectric.Robolectric;
 import org.robolectric.RobolectricTestRunner;
 import org.robolectric.annotation.Config;
 
-/** v0.9.0 must install over v0.8.9 (same id/signing line) and keep every user preference. */
+/** v0.9.1 must install over v0.9.0 (same id/signing line) and keep every user preference. */
 @RunWith(RobolectricTestRunner.class)
 @Config(sdk = 34)
 public class UpgradeCompatibilityTest {
     @Test public void applicationIdAndVersionLineAreUnchangedAndIncreasing() {
         assertTrue("debug keeps the preview package id", BuildConfig.APPLICATION_ID.equals("com.pooyan.namakadetv.dev083catalog"));
         assertEquals("0.9.1", BuildConfig.VERSION_NAME);
-        assertTrue("versionCode must exceed v0.8.9 (54)", BuildConfig.VERSION_CODE > 55);
+        assertTrue("versionCode must exceed v0.9.0 (55)", BuildConfig.VERSION_CODE > 55);
         assertTrue(UpdatePolicy.newer("v0.9.0", "0.8.9"));
         assertFalse(UpdatePolicy.newer("v0.8.9", "0.9.0"));
         assertTrue(UpdatePolicy.validAsset(
