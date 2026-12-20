@@ -440,6 +440,7 @@ public final class PlayerActivity extends Activity {
         TrackChoice(Tracks.Group g, int i) { group = g; index = i; }
     }
     private AlertDialog chooseTrack(int type) {
+         if(type==C.TRACK_TYPE_VIDEO){AlertDialog quality=chooseQualitySource();if(quality!=null)return quality;}
         if (player == null || trackSelector == null) return null;
         String heading = type == C.TRACK_TYPE_VIDEO ? "کیفیت تصویر" :
                 (type == C.TRACK_TYPE_AUDIO ? "زبان صدا" : "زیرنویس");
@@ -487,6 +488,30 @@ public final class PlayerActivity extends Activity {
                     }
                     trackSelector.setParameters(builder);
                 }).show();
+    }
+    private AlertDialog chooseQualitySource(){
+        java.util.Map<Integer,PlaybackCandidate> byHeight=new java.util.TreeMap<>(java.util.Collections.reverseOrder());
+        for(PlaybackCandidate c:candidates)if(c.height>0)byHeight.putIfAbsent(c.height,c);
+        if(byHeight.size()<2)return null;
+        List<Integer> heights=new ArrayList<>(byHeight.keySet());
+        String[] labels=new String[heights.size()+1];labels[0]="خودکار · بهترین منبع موجود";
+        for(int i=0;i<heights.size();i++)labels[i+1]=heights.get(i)+"p"+(currentCandidate!=null&&currentCandidate.height==heights.get(i)?" ✓":"");
+        return new AlertDialog.Builder(this).setOnKeyListener(this::dialogMediaKey).setTitle("کیفیت تصویر")
+            .setItems(labels,(d,n)->switchQualitySource(n==0?candidates.get(0):byHeight.get(heights.get(n-1)))).show();
+    }
+    private void switchQualitySource(PlaybackCandidate c){
+        if(c==null||!StreamDetector.isDirectMedia(c.url))return;
+        if(currentCandidate!=null&&currentCandidate.url.equals(c.url))return;
+        long position=player==null?0:Math.max(0,player.getCurrentPosition());
+        boolean playing=player!=null&&player.getPlayWhenReady();
+        playbackGeneration++;switching=false;nextLoading=false;cancelNext();nextOffered=false;
+        currentCandidate=c;streamUrl=c.url;pendingPosition=position;resumePlayWhenReady=playing;failoverSession.markTried(c.url);
+        if(player!=null){
+            java.util.Map<String,String> headers=new java.util.LinkedHashMap<>();
+            if(StreamDetector.isHttpsUrl(c.page)){Uri uri=Uri.parse(c.page);headers.put("Referer",uri.getScheme()+"://"+uri.getEncodedAuthority()+"/");}
+            httpFactory.setDefaultRequestProperties(headers);player.setMediaItem(mediaItem(),position);player.prepare();player.setPlayWhenReady(playing);
+        }else initPlayer();
+        revealControls();
     }
     private void addSubtitle() {
         EditText url = new EditText(this);

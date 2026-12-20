@@ -60,7 +60,7 @@ public final class FarsiPlexRepository {
                 if(!res.publicStream.isEmpty()&&!MediaProbe.valid(res.publicStream))res.publicStream="";
                 if(res.publicStream.isEmpty()&&!"series".equals(item.kind)){
                     FarsiPlexPlayback.Result playback=FarsiPlexPlayback.resolveDetailed(document);
-                    res.publicStream=playback.media;res.playbackError=playback.error;
+                    res.publicStream=playback.media;res.playbackError=playback.error;res.candidates.addAll(playback.candidates);
                 }
                 CatalogMetadata.inherit(res,item);
             }catch(Exception e){error="دریافت جزئیات ممکن نشد: "+e.getMessage();}
