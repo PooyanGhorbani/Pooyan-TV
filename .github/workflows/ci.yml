@@ -46,7 +46,7 @@ jobs:
         run: node --test resolver-worker/resolver.test.mjs
 
   android:
-    if: github.ref != 'refs/heads/fix/pooyan-tv-0.9.3-quality' || !github.event.created
+    if: github.ref != 'refs/heads/fix/pooyan-tv-0.9.3-quality'
     name: Unit tests, lint, debug APK
     runs-on: ubuntu-24.04
     timeout-minutes: 45

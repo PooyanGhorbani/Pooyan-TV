@@ -49,38 +49,32 @@ def shape(label, body):
     print(label, 'heights', sorted(set(HEIGHT.findall(body))), 'MP4 refs', body.count('.mp4'),
           'frames', len(doc.find('iframe')), 'data', sorted(set(
               k for _, d in doc.tags for k in d if re.fullmatch(r'data-(?:quality|level|height|res|src|file)[0-9]*', k))))
+    if label == 'play':
+        for tag, attrs in doc.tags:
+            for key, raw in attrs.items():
+                if not raw or not ('.mp4' in raw or 'jwplayer/' in raw or HEIGHT.search(raw) and key.startswith('data-')):
+                    continue
+                u = urls.urlsplit(raw)
+                print('markup',tag,key,'keys',[k for k in attrs if re.fullmatch(r'[-\w]{1,24}', k)],
+                    'cdn',u.netloc=='pl.farsiplex.buzz','host',u.netloc=='farsiplex.com',
+                    'heights', HEIGHT.findall(u.path),'query keys',
+                    [k for k in urls.parse_qs(u.query) if re.fullmatch(r'[a-zA-Z_]{1,18}',k)],'query resolutions',HEIGHT.findall(urls.unquote(u.query)))
+        for line in body.splitlines():
+            if '.mp4' in line or 'jwplayer/' in line or re.search(r'(?:480|720|1080)p?',line):
+                print('markers',re.findall(r'(?:iframe|data-src|jwplayer|src|href|quality|1080|720|480|360|mp4|download|pl\.farsiplex\.buzz|div|class|file|option|span|server|label|button|player|\.m3u8)',line)[:40])
     for m in list(re.finditer(r'\b(?:var|const|let)\s+jw\s*=\s*(?=\{)', body))[:2]:
         try:
             config, size = json.JSONDecoder().raw_decode(body[m.end():])
         except ValueError:
             print('non-JSON config')
             continue
-        def walk(data, path):
-            if isinstance(data, dict):
-                for key, value in list(data.items())[:50]:
-                    if re.fullmatch(r'[A-Za-z0-9_-]{1,20}', key):
-                        walk(value, path+'.'+key)
-            elif isinstance(data, list):
-                print('array', path, len(data))
-                for item in data[:7]:
-                    walk(item, path+'[]')
-            elif isinstance(data, str) and ('https:' in data or '.mp4' in data):
-                media = urls.urlsplit(data)
-                print('published', path, 'trustedCDN', media.netloc == 'pl.farsiplex.buzz',
-                      'mp4', media.path.endswith('.mp4'), 'height', HEIGHT.findall(media.path[-80:]))
-            elif isinstance(data, (str, int)) and HEIGHT.fullmatch(str(data).lower().rstrip('p')):
-                print('resolution', path, HEIGHT.findall(str(data)))
-            else:
-                print('field', path, type(data).__name__)
-        walk(config, 'jw')
-    for line in body.splitlines():
-        if len(line)>2500 or not re.search(r'jw\.file|sources\s*:|[Qq]ualit|(?:480|720|1080)p', line):
-            continue
-        # No raw script output, media URLs, query strings, titles or session values.
-        words = re.findall(r'\bjw\.(?:file\d*|sources|quality\w*)\b|\b(?:sources|replace|label|height|file|playlist|qualities|setCurrentQuality|getQualityLevels|push|quality|resolution|default)\b|(?<!\d)(?:360|480|720|1080|1440|2160)p?\b', line)
-        if words:
-            print('player keys', words[:35])
+        file=urls.urlsplit(config.get('file',''))
+        print('source quality', HEIGHT.findall(file.path[-80:]), 'CDN',file.netloc=='pl.farsiplex.buzz',
+              'path label', HEIGHT.sub('#',file.path) in knownPaths)
+        knownPaths.add(HEIGHT.sub('#',file.path))
 
+
+knownPaths=set()
 
 def sample(label, path):
     op = session()
@@ -102,8 +96,8 @@ def sample(label, path):
     shape('play', play)
     frames = [urls.urljoin(SITE, f.get('src') or f.get('data-src') or '') for f in Elements(play).find('iframe')]
     approved = [u for u in frames if re.fullmatch(r'https://farsiplex\.com/jwplayer/?(?:\?.*)?', u)]
-    print(label, 'published players', len(approved))
-    for url in approved[:2]:
+    print(label, 'published players', len(approved), 'distinct',len(set(approved)))
+    for url in list(dict.fromkeys(approved))[:4]:
         shape('embed', get(op, url[len(SITE):]))
 
 
