@@ -19,7 +19,7 @@ final class FarsiPlexSources {
             + "\\bjwplayer\\s*\\([^()\\r\\n]{0,160}\\)\\s*\\.\\s*setup\\s*\\()\\s*\\{");
     private static final Pattern HEIGHT = Pattern.compile("(?<![0-9])(2160|1440|1080|720|576|480|360|240)(?![0-9])");
     final List<PlaybackCandidate> entries = new ArrayList<>();
-    boolean configSeen, invalidConfig, rejected;
+    boolean configSeen, invalidConfig, rejected, wrongQuality;
 
     void collect(Document player, String html, String page) {
         for (Element el : player.select("video[src], video source[src]")) {

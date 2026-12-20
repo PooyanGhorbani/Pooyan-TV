@@ -22,17 +22,6 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  quality:
-    if: github.ref == 'refs/heads/fix/pooyan-tv-0.9.3-quality' && github.event_name == 'push'
-    name: Public player quality check
-    runs-on: ubuntu-24.04
-    timeout-minutes: 3
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          persist-credentials: false
-      - run: python3 tools/ci/player-quality-check.py
-
   worker:
     name: Resolver Worker tests
     runs-on: ubuntu-24.04
@@ -46,7 +35,6 @@ jobs:
         run: node --test resolver-worker/resolver.test.mjs
 
   android:
-    if: github.ref != 'refs/heads/fix/pooyan-tv-0.9.3-quality'
     name: Unit tests, lint, debug APK
     runs-on: ubuntu-24.04
     timeout-minutes: 45
@@ -83,10 +71,10 @@ jobs:
           fi
       - name: JVM unit tests (incl. Robolectric D-pad / focus tests)
         env:
-          POOYAN_PLAYER_CHECK: ${{ github.ref == 'refs/heads/fix/pooyan-tv-0.9.2-playback' && github.event_name == 'push' && '1' || '0' }}
+          POOYAN_PLAYER_CHECK: ${{ github.ref == 'refs/heads/fix/pooyan-tv-0.9.3-quality' && github.event_name == 'push' && '1' || '0' }}
         run: ./gradlew --no-daemon --stacktrace testDebugUnitTest
       - name: Show public playback diagnostic without media URLs
-        if: github.ref == 'refs/heads/fix/pooyan-tv-0.9.2-playback' && github.event_name == 'push'
+        if: github.ref == 'refs/heads/fix/pooyan-tv-0.9.3-quality' && github.event_name == 'push'
         run: grep -E '(episode |movie |catalog )' app/build/test-results/testDebugUnitTest/*LivePlayerShapeTest.xml || true
       - name: Android lint
         run: ./gradlew --no-daemon --stacktrace lintDebug
@@ -111,7 +99,7 @@ jobs:
           cp "$apk" "dist/Pooyan-TV-v$name-preview.apk"
           (cd dist && sha256sum "Pooyan-TV-v$name-preview.apk" > SHA256SUMS.txt && cat SHA256SUMS.txt)
       - name: Assemble and verify the separate playback test install
-        if: github.ref == 'refs/heads/fix/pooyan-tv-0.9.2-playback'
+        if: github.ref == 'refs/heads/fix/pooyan-tv-0.9.3-quality'
         shell: bash
         run: |
           set -euo pipefail
@@ -119,11 +107,11 @@ jobs:
           apk=app/build/outputs/apk/playbackPreview/app-playbackPreview.apk
           tools="$ANDROID_HOME/build-tools/35.0.0"
           "$tools/aapt" dump badging "$apk" > preview-badging.txt
-          grep -F "package: name='com.pooyan.namakadetv.preview092playback' versionCode='57' versionName='0.9.2'" preview-badging.txt
-          grep -F "application-label:'Pooyan TV 0.9.2'" preview-badging.txt
+          grep -F "package: name='com.pooyan.namakadetv.preview093quality' versionCode='58' versionName='0.9.3'" preview-badging.txt
+          grep -F "application-label:'Pooyan TV 0.9.3'" preview-badging.txt
           "$tools/apksigner" verify --verbose --print-certs "$apk"
-          cp "$apk" dist/Pooyan-TV-v0.9.2-playback.apk
-          (cd dist && sha256sum Pooyan-TV-v0.9.2-playback.apk | tee -a SHA256SUMS.txt)
+          cp "$apk" dist/Pooyan-TV-v0.9.3-quality.apk
+          (cd dist && sha256sum Pooyan-TV-v0.9.3-quality.apk | tee -a SHA256SUMS.txt)
       - name: Verify the preview signing certificate (only with the persistent key)
         if: ${{ steps.key.outputs.persistent == 'true' }}
         shell: bash

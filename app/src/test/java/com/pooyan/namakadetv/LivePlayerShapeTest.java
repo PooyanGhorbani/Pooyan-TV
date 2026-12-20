@@ -2,22 +2,15 @@ package com.pooyan.namakadetv;
 
 import org.jsoup.Connection;
 import org.jsoup.Jsoup;
-import org.jsoup.nodes.Document;
 import org.junit.Assume;
 import org.junit.Test;
-import java.util.List;
 
 /** Optional network diagnostic. Do not print URLs, exception messages, HTML, or cookies. */
 public class LivePlayerShapeTest {
     @Test public void samplePublicPlayer() {
         Assume.assumeTrue("1".equals(System.getenv("POOYAN_PLAYER_CHECK")));
         sample("episode","https://farsiplex.com/episode/meymoone-mast-ep01/");
-        try {
-            String url=FarsiPlexUrlPolicy.publicList("movie",1);
-            Document list=Jsoup.connect(url).followRedirects(false).maxBodySize(1800000).timeout(10000).get();
-            List<FarsiPlexTitle> movies=FarsiPlexParser.listing(list.outerHtml(),url,"movie");
-            if (!movies.isEmpty()) sample("movie",movies.get(0).url);
-        } catch(Exception e) { System.out.println("catalog "+e.getClass().getSimpleName()); }
+        sample("movie","https://farsiplex.com/movie/khaneye-arousak/");
     }
 
     private void sample(String kind, String page) {

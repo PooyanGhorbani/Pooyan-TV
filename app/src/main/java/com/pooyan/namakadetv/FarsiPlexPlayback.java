@@ -23,7 +23,7 @@ import javax.net.ssl.SSLException;
 public final class FarsiPlexPlayback {
     private static final String SITE = FarsiPlexUrlPolicy.SITE;
     private static final String WATCH = SITE + "/play/";
-    static final String CLIENT = "PooyanTV/0.9.2 (Android TV; public catalog client)";
+    static final String CLIENT = "PooyanTV/0.9.3 (Android TV; public catalog client)";
 
     private FarsiPlexPlayback() {}
 
@@ -76,13 +76,17 @@ public final class FarsiPlexPlayback {
 
     static Result resolveDetailed(Document episode, Connection session, long deadline) {
         String page = FarsiPlexUrlPolicy.normalize(SITE, episode.location());
+        final String[] referrer = {SITE + "/"};
         // The fresh session owns its cookie jar. Never reuse it for another title or for media.
         return resolve(episode, (url, post, id, ignored) -> {
+            boolean frame = URI.create(url).getPath().matches("/jwplayer/?");
             Connection c = session.newRequest().url(url).userAgent(CLIENT).followRedirects(false)
-                    .ignoreHttpErrors(true).timeout(timeout(deadline, 9000)).maxBodySize(1_000_000)
-                    .referrer(post && !page.isEmpty() ? page : SITE + "/");
+                    .ignoreHttpErrors(true).timeout(timeout(deadline, frame ? 5500 : 9000)).maxBodySize(1_000_000)
+                    .referrer(post && !page.isEmpty() ? page : referrer[0]);
+            if (frame) c.header("Cache-Control", "no-cache").header("Pragma", "no-cache");
             if (post) c.header("Origin", SITE).data("id", id).method(Connection.Method.POST);
             Connection.Response r = c.execute();
+            if (!frame && r.statusCode() == 200) referrer[0] = FarsiPlexUrlPolicy.normalize(SITE, url);
             return new Reply(r.statusCode(), r.url().toString(), r.header("Location"), r.body(), Collections.emptyMap());
         }, (url, ms) -> MediaProbe.inspect(url, true, ms), deadline);
     }
@@ -120,24 +124,48 @@ public final class FarsiPlexPlayback {
                     String link = allowedLink(play.url, frame.attr(attr), true);
                     if (!link.isEmpty()) frames.add(link);
                 }
-                if (frames.size() >= 2) break;
+                if (frames.size() >= 12) break;
             }
             FarsiPlexSources sources = new FarsiPlexSources();
             stage = "پلیر سایت";
-            for (String src : frames) {
-                Reply frame = fetcher.fetch(src, false, "", cookies);
-                cookies.putAll(frame.cookies);
-                if (redirect(frame.status)) {
-                    String next = allowedLink(frame.url, frame.location, true);
-                    if (next.isEmpty()) return unavailable("مسیر پلیر سایت مجاز نیست.");
-                    frame = fetcher.fetch(next, false, "", cookies);
+            String problem = "";
+            long fresh = System.currentTimeMillis();
+            for (FarsiPlexQuality option : FarsiPlexQuality.offered(frames, id.val())) {
+                if (Thread.currentThread().isInterrupted()) throw new SocketTimeoutException();
+                if (!sources.entries.isEmpty() && deadline - System.nanoTime() < 5_000_000_000L) break;
+                try {
+                    Reply frame = fetcher.fetch(option.request(fresh++), false, "", cookies);
+                    cookies.putAll(frame.cookies);
+                    if (redirect(frame.status)) {
+                        String next = allowedLink(frame.url, frame.location, true);
+                        if (next.isEmpty()) {
+                            problem = "مسیر پلیر سایت مجاز نیست.";
+                            continue;
+                        }
+                        frame = fetcher.fetch(next, false, "", cookies);
+                        cookies.putAll(frame.cookies);
+                    }
+                    if (frame.status != 200) {
+                        problem = httpError(stage, frame.status);
+                        if (frame.status == 401 || frame.status == 402 || frame.status == 403
+                                || frame.status == 429) break;
+                        continue;
+                    }
+                    option.collect(sources, frame, pageFor(episode));
+                    if (option.height == 0 && !sources.entries.isEmpty()) break;
+                } catch (SocketTimeoutException e) {
+                    problem = "مهلت دریافت کیفیت‌های پخش تمام شد.";
+                } catch (UnknownHostException | SSLException e) {
+                    if (sources.entries.isEmpty()) throw e;
+                    break;
+                } catch (IOException e) {
+                    problem = "ارتباط با پلیر سایت برقرار نشد.";
                 }
-                if (frame.status != 200) return unavailable(httpError(stage, frame.status));
-                sources.collect(Jsoup.parse(frame.html, frame.url), frame.html, pageFor(episode));
-                if (!sources.entries.isEmpty()) break;
             }
             if (frames.isEmpty()) sources.collect(player, play.html, pageFor(episode));
             if (sources.entries.isEmpty()) {
+                if (!problem.isEmpty()) return unavailable(problem);
+                if (sources.wrongQuality) return unavailable("فایل برگشتی با عنوان و کیفیت انتخابی مطابقت نداشت.");
                 if (sources.rejected) return unavailable("پلیر سایت لینک ویدئو از میزبان یا قالب مجاز نداد.");
                 if (sources.invalidConfig) return unavailable("اطلاعات ویدئو در پلیر سایت خوانده نشد.");
                 if (frames.isEmpty() && !sources.configSeen) return unavailable("پلیر در صفحهٔ پخش پیدا نشد.");

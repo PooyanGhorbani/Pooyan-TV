@@ -874,7 +874,10 @@ public final class MainActivity extends Activity {
         String custom=streams.get(key);
         String url=custom!=null?custom:item.publicStream;
         boolean trial=complete && custom==null && item.publicStream.isEmpty() && !item.trialStreams.isEmpty();
-        String primaryLabel=trial?"▶  آزمایش پخش":url!=null&&!url.isEmpty()?(resume!=null?"▶  ادامهٔ تماشا":"▶  پخش"):
+        List<PlaybackCandidate> qualities = complete && custom == null && !"series".equals(item.kind)
+                ? FarsiPlexQuality.menu(trial ? item.trialStreams : item.candidates, item.url)
+                : java.util.Collections.emptyList();
+        String primaryLabel=!qualities.isEmpty()?"انتخاب کیفیت و پخش":trial?"▶  آزمایش پخش":url!=null&&!url.isEmpty()?(resume!=null?"▶  ادامهٔ تماشا":"▶  پخش"):
             ("series".equals(item.kind)?"انتخاب قسمت":"+  افزودن لینک مجاز");
         boolean showAlternative=(url==null||url.isEmpty())&&!FarsiPlexUrlPolicy.mediaType(item.url).isEmpty()&&!"series".equals(item.kind);
         LinearLayout primaryRow=horizontal();primaryRow.setTag("detail-action-primary-row");controls.addView(primaryRow,lp(-1,48));
@@ -885,7 +888,8 @@ public final class MainActivity extends Activity {
                 if(first!=null)focusPoster(first);else info("فهرست قسمت‌ها در دسترس نیست.");
             }else addStream(item);
         });
-        if(url!=null&&!url.isEmpty())primaryAction.setOnClickListener(view->play(item.name,url,item.url));
+        if(!qualities.isEmpty())primaryAction.setOnClickListener(view -> choosePlaybackQuality(item,qualities,trial));
+        else if(url!=null&&!url.isEmpty())primaryAction.setOnClickListener(view->play(item.name,url,item.url));
         else if(trial)primaryAction.setOnClickListener(view ->
                 play(item.name,item.trialStreams.get(0).url,item.url,item.trialStreams));
         primaryAction.setTag("detail-primary");primaryAction.setTextSize(14);
@@ -904,7 +908,7 @@ public final class MainActivity extends Activity {
         LinearLayout.LayoutParams secondaryParams=lp(-1,46);secondaryParams.topMargin=dp(5);controls.addView(secondaryRow,secondaryParams);
         TextView backAction=button("بازگشت",false,this::backToList);backAction.setTag("detail-back");backAction.setTextSize(14);
         secondaryRow.addView(backAction,new LinearLayout.LayoutParams(0,dp(44),0.65f));
-        if(!"series".equals(item.kind)&&!item.candidates.isEmpty()){
+        if(!"series".equals(item.kind)&&!item.candidates.isEmpty()&&qualities.isEmpty()){
             gap(secondaryRow,7);
             TextView sourceAction=button("انتخاب منبع",false,()->ultimateChooseSource(item));
             sourceAction.setTag("detail-source");sourceAction.setTextSize(13);
@@ -1702,6 +1706,16 @@ public final class MainActivity extends Activity {
             return;
         }
         info("تریلر مستقیم معتبر موجود نیست.");
+    }
+    private void choosePlaybackQuality(FarsiPlexTitle item,List<PlaybackCandidate> qualities,boolean trial){
+        String[] labels=new String[qualities.size()];
+        for(int i=0;i<qualities.size();i++)labels[i]=qualities.get(i).height+"p";
+        new AlertDialog.Builder(this).setTitle("کیفیت تصویر")
+            .setItems(labels,(dialog,index)->{
+                PlaybackCandidate choice=qualities.get(index);
+                ultimateManualRequest=choice.url;
+                play(item.name,choice.url,item.url,trial?item.trialStreams:null);
+            }).setNegativeButton("بازگشت",null).show();
     }
     private void ultimateChooseSource(FarsiPlexTitle item){
         List<PlaybackCandidate> candidates=UltimateSourceChoice.rank(item.candidates,"",

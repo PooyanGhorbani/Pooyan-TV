@@ -259,4 +259,32 @@ public class RemoteNavigationTest {
         assertEquals(url,player.getStringExtra(PlayerActivity.EXTRA_URL));
         assertNull(new LocalStreams(activity).get("farsiplex:"+item.url));
     }
+
+    @Test public void qualityPickerSendsSelectedVariantAndKeepsAllTrialChoices() throws Exception {
+        FarsiPlexTitle item=new FarsiPlexTitle("https://farsiplex.com/movie/fixture/","movie","Fixture");
+        for (int height : new int[]{480,720,1080}) {
+            String media="https://pl.farsiplex.buzz/movies/fixture."+height+".mp4?md5=test-only";
+            item.trialStreams.add(new PlaybackCandidate(media,item.url,height,false));
+        }
+        call("detail",new Class[]{FarsiPlexTitle.class},item);
+        android.widget.TextView button=activity.getWindow().getDecorView().findViewWithTag("detail-primary");
+        assertTrue(button.getText().toString().contains("انتخاب کیفیت"));
+        assertTrue(button.performClick());
+        idle(30);
+        android.app.AlertDialog dialog=org.robolectric.shadows.ShadowAlertDialog.getLatestAlertDialog();
+        assertNotNull(dialog);
+        android.widget.ListView menu=dialog.getListView();
+        assertEquals(3,menu.getCount());
+        assertEquals("1080p",menu.getItemAtPosition(0));
+        assertEquals("720p",menu.getItemAtPosition(1));
+        assertEquals("480p",menu.getItemAtPosition(2));
+        menu.performItemClick(null,2,2);
+        idle(30);
+        Intent player=org.robolectric.Shadows.shadowOf(activity).getNextStartedActivity();
+        assertNotNull(player);
+        assertEquals(item.trialStreams.get(0).url,player.getStringExtra(PlayerActivity.EXTRA_URL));
+        assertEquals(item.trialStreams.get(0).url,player.getStringExtra("ultimate_manual"));
+        assertEquals(3,CandidateCodec.decode(player.getStringExtra("candidates")).size());
+        assertNull(new LocalStreams(activity).get("farsiplex:"+item.url));
+    }
 }

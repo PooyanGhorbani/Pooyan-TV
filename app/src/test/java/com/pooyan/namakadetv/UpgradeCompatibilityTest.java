@@ -12,14 +12,14 @@ import org.robolectric.Robolectric;
 import org.robolectric.RobolectricTestRunner;
 import org.robolectric.annotation.Config;
 
-/** v0.9.2 keeps the 0.9.1 preview ID and data format. In-place upgrades require a matching key. */
+/** v0.9.3 keeps the 0.9.2 preview ID and data format. In-place upgrades require a matching key. */
 @RunWith(RobolectricTestRunner.class)
 @Config(sdk = 34)
 public class UpgradeCompatibilityTest {
     @Test public void applicationIdAndVersionLineAreUnchangedAndIncreasing() {
         assertTrue("debug keeps the preview package id", BuildConfig.APPLICATION_ID.equals("com.pooyan.namakadetv.dev083catalog"));
-        assertEquals("0.9.2", BuildConfig.VERSION_NAME);
-        assertTrue("versionCode must exceed v0.9.1 (56)", BuildConfig.VERSION_CODE > 56);
+        assertEquals("0.9.3", BuildConfig.VERSION_NAME);
+        assertTrue("versionCode must exceed v0.9.2 (57)", BuildConfig.VERSION_CODE > 57);
         assertTrue(UpdatePolicy.newer("v0.9.0", "0.8.9"));
         assertFalse(UpdatePolicy.newer("v0.8.9", "0.9.0"));
         assertTrue(UpdatePolicy.validAsset(
