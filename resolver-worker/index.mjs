@@ -86,10 +86,33 @@ async function fetchPublicHtml(url, source, sources, fetcher) {
       return null;
     }
     if (Number(response.headers.get('content-length') || 0) > MAX_HTML) { if (response.body) await response.body.cancel(); return null; }
-    const html = await response.text();
-    return html.length <= MAX_HTML ? { html, url: current } : null;
+    const html = await readTextLimited(response, MAX_HTML);
+    return html === null ? null : { html, url: current };
   }
   return null;
+}
+
+/**
+ * Reads a body as text but stops (and cancels the stream) as soon as it exceeds `limit` bytes.
+ * A response without Content-Length (chunked) can no longer exhaust the isolate's memory.
+ * @returns {Promise<string|null>} null when the body is too large
+ */
+export async function readTextLimited(response, limit) {
+  if (!response.body) { const t = await response.text(); return new TextEncoder().encode(t).length <= limit ? t : null; }
+  const reader = response.body.getReader();
+  const chunks = [];
+  let total = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    total += value.byteLength;
+    if (total > limit) { try { await reader.cancel(); } catch { /* already closed */ } return null; }
+    chunks.push(value);
+  }
+  const bytes = new Uint8Array(total);
+  let offset = 0;
+  for (const c of chunks) { bytes.set(c, offset); offset += c.byteLength; }
+  return new TextDecoder('utf-8').decode(bytes);
 }
 
 const okType = (type) => /^(video\/|application\/(vnd\.apple\.mpegurl|x-mpegurl|dash\+xml|octet-stream))/i.test(type);
@@ -163,7 +186,9 @@ function stateFor(env){
 }
 
 function clientId(request) {
-  return (request.headers.get('CF-Connecting-IP') || request.headers.get('X-Forwarded-For') || 'unknown').split(',')[0].trim().slice(0, 64);
+  // Only the header Cloudflare itself sets is trusted. X-Forwarded-For is client-controlled and
+  // would let an attacker rotate identities to dodge the rate limit and the failed-token lockout.
+  return (request.headers.get('CF-Connecting-IP') || 'unknown').trim().slice(0, 64);
 }
 const tooMany = (retryAfter, code = 'rate_limited') => fail(429, code, 'Too many requests', { 'Retry-After': String(retryAfter) });
 
@@ -240,7 +265,7 @@ export async function handle(request, env = {}, fetcher = fetch, state = stateFo
       if (!alt) continue;
       for (const candidate of videoCandidates(alt.html, alt.url, env, match.source)) {
         const verified = await checkMedia(candidate, match.source, env, call);
-      if (verified) return finish({ status: 'playable', mediaUrl: verified, verified: true, searchUsed: true }, 5 * 60_000);
+        if (verified) return finish({ status: 'playable', mediaUrl: verified, verified: true, searchUsed: true }, 5 * 60_000);
       }
     }
     return finish({ status: 'unavailable', searchUsed: search.attempted,

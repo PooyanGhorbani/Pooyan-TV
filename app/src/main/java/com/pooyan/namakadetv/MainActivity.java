@@ -1054,7 +1054,7 @@ public final class MainActivity extends Activity {
         EditText endpoint=new EditText(this);endpoint.setSingleLine(true);
         endpoint.setTextColor(WHITE);endpoint.setHintTextColor(MUTED);
         endpoint.setHint("https://your-worker.workers.dev");
-        endpoint.setText(preferences.getString("ai_worker_origin","https://pooyan-tv-resolver.pooyan-ghorbani-real.workers.dev"));
+        endpoint.setText(preferences.getString("ai_worker_origin",AiResolverUrlPolicy.DEFAULT_ORIGIN));
         fields.addView(endpoint,lp(-1,58));
         EditText code=new EditText(this);code.setSingleLine(true);
         code.setTextColor(WHITE);code.setHintTextColor(MUTED);
@@ -1082,7 +1082,7 @@ public final class MainActivity extends Activity {
         dialog.show();
     }
     private void resolveWithAI(FarsiPlexTitle item){
-        String worker=preferences.getString("ai_worker_origin","https://pooyan-tv-resolver.pooyan-ghorbani-real.workers.dev");
+        String worker=preferences.getString("ai_worker_origin",AiResolverUrlPolicy.DEFAULT_ORIGIN);
         ResolverSecretStore secrets=new ResolverSecretStore(preferences);
         String code=secrets.get();
         if(AiResolverUrlPolicy.normalize(worker).isEmpty()||(code.length()<24||code.length()>256)){

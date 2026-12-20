@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { publicPage, videoCandidates, directMedia, handle, createState, loadSources, matchPage, secureEquals } from './index.mjs';
+import { publicPage, videoCandidates, directMedia, handle, createState, loadSources, matchPage, secureEquals, readTextLimited } from './index.mjs';
+import { createBudget } from './limits.mjs';
 
 const TOKEN = 'secret-access-code-0123456789';
 const env = () => ({ TV_ACCESS_TOKEN: TOKEN, DEEPSEEK_API_KEY: 'dummy', MEDIA_ALLOWED_HOSTS: 'cdn.example.com,farsiplex.com' });
@@ -294,4 +295,37 @@ test('v0.9.1 missing optional key does not consume budget or reserve search', as
   await handle(request(),e,mock,state);
   assert.equal(state.budgetState.used,0);
   assert.equal(state.searched.get(page),undefined);
+});
+
+// ------------------------------------------------------------------ hardening added after the v0.9.1 review
+test('readTextLimited stops reading a chunked body that exceeds the limit', async () => {
+  let pulled = 0;
+  const stream = new ReadableStream({ pull(controller) { pulled++; controller.enqueue(new TextEncoder().encode('x'.repeat(1000))); if (pulled > 10_000) controller.close(); } });
+  assert.equal(await readTextLimited(new Response(stream), 5000), null);
+  assert.ok(pulled < 50, 'reader must stop pulling soon after the limit (pulled ' + pulled + ')');
+  assert.equal(await readTextLimited(new Response('سلام <video>'), 5000), 'سلام <video>');
+  assert.equal(await readTextLimited(new Response(''), 10), '');
+});
+
+test('an oversized page without Content-Length is treated as unavailable', async () => {
+  const e = env(), big = 'a'.repeat(700_000);
+  const fetcher = async (url) => { if (url === page) return new Response(new ReadableStream({ start(c) { c.enqueue(new TextEncoder().encode(big)); c.close(); } }), { status: 200, headers: { 'Content-Type': 'text/html' } }); throw Error('unexpected ' + url); };
+  e.DEEPSEEK_API_KEY = '';
+  const r = await run(request(), e, fetcher);
+  assert.equal((await r.json()).status, 'unavailable');
+});
+
+test('X-Forwarded-For cannot be used to dodge the failed-token lockout', async () => {
+  const e = env(), state = createState(e);
+  for (let i = 0; i < 8; i++) await handle(request(page, 'S', 'bad' + i, { 'X-Forwarded-For': '10.0.0.' + i }), e, never, state);
+  const r = await handle(request(page, 'S', TOKEN, { 'X-Forwarded-For': '10.9.9.9' }), e, never, state);
+  assert.equal(r.status, 429);
+});
+
+test('a failing KV namespace degrades to the per-isolate budget instead of throwing', async () => {
+  const kv = { get: async () => { throw new Error('kv down'); }, put: async () => { throw new Error('kv down'); } };
+  const budget = createBudget({ DEEPSEEK_DAILY_LIMIT: '2', BUDGET_KV: kv }, { day: '', used: 0 });
+  assert.equal(await budget.take(), true);
+  assert.equal(await budget.take(), true);
+  assert.equal(await budget.take(), false, 'the cap still holds while KV is down');
 });

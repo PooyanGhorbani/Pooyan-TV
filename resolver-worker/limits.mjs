@@ -58,11 +58,13 @@ export function createBudget(env, localState = { day: '', used: 0 }) {
       if (limit === 0) return false;
       const day = today(now);
       if (env.BUDGET_KV) {
-        const key = 'deepseek:' + day;
-        const used = Number(await env.BUDGET_KV.get(key)) || 0;
-        if (used >= limit) return false;
-        await env.BUDGET_KV.put(key, String(used + 1), { expirationTtl: 172800 });
-        return true;
+        try {
+          const key = 'deepseek:' + day;
+          const used = Number(await env.BUDGET_KV.get(key)) || 0;
+          if (used >= limit) return false;
+          await env.BUDGET_KV.put(key, String(used + 1), { expirationTtl: 172800 });
+          return true;
+        } catch { /* KV outage must neither break the request nor lift the cap: use the per-isolate counter below */ }
       }
       if (localState.day !== day) { localState.day = day; localState.used = 0; }
       if (localState.used >= limit) return false;

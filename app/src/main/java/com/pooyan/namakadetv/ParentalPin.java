@@ -29,7 +29,7 @@ public final class ParentalPin {
         finally { spec.clearPassword(); }
     }
 
-    public static boolean set(Context c, String pin) {
+    public static synchronized boolean set(Context c, String pin) {
         if (!valid(pin) || active(c)) return false;
         byte[] salt = new byte[16];
         new SecureRandom().nextBytes(salt);
@@ -46,8 +46,12 @@ public final class ParentalPin {
         return PinThrottle.remaining(prefs(c).getLong("locked_until", 0L), System.currentTimeMillis());
     }
 
-    /** Checks the PIN. Returns false without testing it while the lock-out is active. */
-    public static boolean verify(Context c, String pin) {
+    /**
+     * Checks the PIN. Returns false without testing it while the lock-out is active.
+     * Synchronized so that parallel attempts cannot read the same failure counter and
+     * thereby get more guesses than {@link PinThrottle} allows.
+     */
+    public static synchronized boolean verify(Context c, String pin) {
         if (!active(c) || pin == null) return false;
         if (lockRemainingMs(c) > 0) return false;
         SharedPreferences p = prefs(c);
@@ -75,5 +79,5 @@ public final class ParentalPin {
         return false;
     }
 
-    public static boolean clear(Context c, String pin) { return verify(c, pin) && prefs(c).edit().clear().commit(); }
+    public static synchronized boolean clear(Context c, String pin) { return verify(c, pin) && prefs(c).edit().clear().commit(); }
 }

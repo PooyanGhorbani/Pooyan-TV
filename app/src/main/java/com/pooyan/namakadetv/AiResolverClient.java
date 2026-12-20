@@ -63,7 +63,8 @@ public final class AiResolverClient {
             }catch(Exception e){message="بررسی لینک انجام نشد: "+e.getMessage();}
             finally{if(connection!=null)connection.disconnect();}
             final String url=found,info=message;
-            activity.runOnUiThread(()->callback.receive(url,info));
+            if(Thread.currentThread().isInterrupted()||activity.isFinishing()||activity.isDestroyed())return;   // screen already gone
+            activity.runOnUiThread(()->{if(!activity.isFinishing()&&!activity.isDestroyed())callback.receive(url,info);});
         });
     }
     public void close(){executor.shutdownNow();}

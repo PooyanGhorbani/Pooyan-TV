@@ -72,7 +72,8 @@ public final class PlayerActivity extends Activity {
     private long compatibleDuration;private int playbackGeneration;
     private DefaultHttpDataSource.Factory httpFactory;
     private SubtitleView captions;private final CueDelayQueue<List<Cue>> cueQueue=new CueDelayQueue<>();
-    private final Runnable cueTicker=new Runnable(){public void run(){if(player!=null){List<Cue> cues=cueQueue.poll(player.getCurrentPosition());if(cues!=null)captions.setCues(cues);}handler.postDelayed(this,100);}};
+    /** Polls delayed subtitle cues only while some are waiting; with no subtitle delay it never wakes the UI thread. */
+    private final Runnable cueTicker=new Runnable(){public void run(){if(player!=null){List<Cue> cues=cueQueue.poll(player.getCurrentPosition());if(cues!=null)captions.setCues(cues);}if(!cueQueue.isEmpty())handler.postDelayed(this,100);}};
     private List<FarsiPlexTitle> episodeContext=new ArrayList<>();private FarsiPlexTitle nextEpisode;
     private UnifiedRepository nextRepository;private CatalogImages nextImages;private AlertDialog nextDialog,advancedDialog;
     private EpisodeOrder.Countdown nextCountdown;
@@ -346,7 +347,7 @@ public final class PlayerActivity extends Activity {
         if(playerView.getSubtitleView()!=null)playerView.getSubtitleView().setVisibility(View.GONE);
         player.setMediaItem(mediaItem());
         player.addListener(new Player.Listener() {
-            @Override public void onCues(CueGroup group){if(player==null||stopping)return;int delay=profilePrefs.getInt("subtitle_delay",0);if(delay==0)captions.setCues(group.cues);else cueQueue.add(player.getCurrentPosition(),delay,group.cues);}
+            @Override public void onCues(CueGroup group){if(player==null||stopping)return;int delay=profilePrefs.getInt("subtitle_delay",0);if(delay==0)captions.setCues(group.cues);else{cueQueue.add(player.getCurrentPosition(),delay,group.cues);handler.removeCallbacks(cueTicker);handler.post(cueTicker);}}
             @Override public void onPositionDiscontinuity(Player.PositionInfo oldPosition,Player.PositionInfo newPosition,int reason){cueQueue.clear();captions.setCues(java.util.Collections.emptyList());}
             @Override public void onEvents(Player p,Player.Events events){updateTimeline();maybeNext();}
             @Override public void onPlaybackStateChanged(int state) {
