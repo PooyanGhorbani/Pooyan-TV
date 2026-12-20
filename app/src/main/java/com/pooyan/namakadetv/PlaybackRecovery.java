@@ -17,7 +17,7 @@ final class PlaybackRecovery {
     private boolean pending;
 
     boolean pending() { return pending; }
-    long delay() { return DELAYS[Math.max(0, retries - 1)]; }
+    long delay() { return DELAYS[Math.max(0, Math.min(DELAYS.length - 1, retries - 1))]; }
     boolean waitingForNetwork(long now) { return pending && now < waitUntil; }
 
     /** Keep the VOD checkpoint if a failed prepare temporarily reports zero. */
@@ -80,7 +80,7 @@ final class PlaybackRecovery {
 
     static boolean sameAsset(PlaybackCandidate a, PlaybackCandidate b) {
         return provider(a) && provider(b) && samePage(a.page, b.page) && a.height == b.height
-                && URI.create(a.url).getRawPath().equals(URI.create(b.url).getRawPath());
+                && java.util.Objects.equals(URI.create(a.url).getRawPath(), URI.create(b.url).getRawPath());
     }
 
     /** Replace only variants previously offered for this title. Keep all other providers isolated. */

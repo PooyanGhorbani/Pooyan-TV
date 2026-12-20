@@ -1153,7 +1153,7 @@ public final class MainActivity extends Activity {
         }
         else if(selected!=null&&selected.url.equals(page))candidates.addAll(selected.candidates);
         if(!candidates.isEmpty()){
-            String last=new UltimateSourceStore(this).lastGood(UltimateIdentity.contentKey(selected));
+            String last=related==null?"":new UltimateSourceStore(this).lastGood(UltimateIdentity.contentKey(related));
             candidates=UltimateSourceChoice.rank(candidates,UltimateIdentity.sourceFingerprint(intent.getStringExtra("ultimate_manual")),last,1080);
         }
         boolean exists=false;for(PlaybackCandidate c:candidates)if(c.url.equals(url))exists=true;
@@ -1178,8 +1178,7 @@ public final class MainActivity extends Activity {
             }return false;
         });
         dialog.show();input.requestFocus();
-        input.postDelayed(()->((InputMethodManager)getSystemService(Context.INPUT_METHOD_SERVICE))
-            .showSoftInput(input,InputMethodManager.SHOW_IMPLICIT),220);
+        input.postDelayed(()->{if(destroyed)return;InputMethodManager imm=(InputMethodManager)getSystemService(Context.INPUT_METHOD_SERVICE);if(imm!=null)imm.showSoftInput(input,InputMethodManager.SHOW_IMPLICIT);},220);
     }
     private void search(String query){
         searchTerm=query==null?"":query.trim();if(searchTerm.isEmpty())return;
@@ -1281,21 +1280,6 @@ public final class MainActivity extends Activity {
             .setItems(entries.toArray(new String[0]),(d,n)->search(entries.get(n)))
             .setNeutralButton("پاک‌کردن سابقه",(d,w)->preferences.edit().remove("recent_queries").apply())
             .setNegativeButton("بازگشت",null).show();
-    }
-    private void scanSearch(String kind,int p,int token,String q,List<FarsiPlexTitle> found,Set<String> urls,LinearLayout result,Runnable finished){
-        if(destroyed||token!=generation)return;
-        if(p>3){finished.run();return;} // bounded search to keep the site load modest; use browse for deeper pages
-        source.list(kind,p,(items,error)->{
-            if(destroyed||generation!=token)return;
-            for(FarsiPlexTitle item:items){
-                if(normalizeSearch(item.name).contains(q)&&urls.add(item.url))found.add(item);
-            }
-            if(items.isEmpty()||error!=null)finished.run();
-            else scanSearch(kind,p+1,token,q,found,urls,result,finished);
-        });
-    }
-    private static String normalizeSearch(String v){
-        return v.toLowerCase(java.util.Locale.ROOT).replace('ي','ی').replace('ك','ک').trim();
     }
     private void showGrid(LinearLayout container,List<FarsiPlexTitle> items){
         LinearLayout row=null;int perRow=columns();
@@ -1492,7 +1476,7 @@ public final class MainActivity extends Activity {
     private void editProfile(String id){requireSettingsPin(()->editProfileUnlocked(id));}
     private void editProfileUnlocked(String id){
         ProfileStore store=new ProfileStore(this);EditText name=new EditText(this);name.setSingleLine(true);name.setHint("نام پروفایل، حداکثر ۳۰ حرف");final int[] avatar={0};
-        JSONArray list=store.list();for(int i=0;i<list.length();i++){JSONObject o=list.optJSONObject(i);if(o.optString("id").equals(id)){name.setText(o.optString("name"));avatar[0]=o.optInt("avatar");}}
+        JSONArray list=store.list();for(int i=0;i<list.length();i++){JSONObject o=list.optJSONObject(i);if(o!=null&&o.optString("id").equals(id)){name.setText(o.optString("name"));avatar[0]=o.optInt("avatar");}}
         AlertDialog dialog=new AlertDialog.Builder(this).setTitle(id==null?"پروفایل جدید":"نام و نشان پروفایل").setView(name)
             .setPositiveButton("ذخیره",null).setNeutralButton("نشان",null).setNegativeButton(id==null?"لغو":"حذف پروفایل",(d,w)->{if(id!=null)new AlertDialog.Builder(this).setTitle("حذف پروفایل و همهٔ داده‌هایش؟").setMessage("لیست من، تاریخچه و تنظیمات این پروفایل حذف می‌شوند. آخرین پروفایل قابل حذف نیست.").setNegativeButton("لغو",null).setPositiveButton("حذف",(a,b)->{if(store.delete(id))switchProfile(store.active());else Toast.makeText(this,"آخرین پروفایل حذف نمی‌شود",Toast.LENGTH_LONG).show();}).show();}).create();
         dialog.setOnShowListener(d->{dialog.getButton(-1).setOnClickListener(v->{if(store.edit(id,name.getText().toString(),avatar[0])){dialog.dismiss();chooseProfile(true);}else Toast.makeText(this,"نام معتبر یا ظرفیت حداکثر ۸ پروفایل را بررسی کنید",Toast.LENGTH_LONG).show();});dialog.getButton(-3).setOnClickListener(v->new AlertDialog.Builder(this).setTitle("نشان").setItems(new String[]{"●","★","◆","▲","♥","☀"},(a,n)->avatar[0]=n).show());});dialog.show();
@@ -1669,7 +1653,7 @@ public final class MainActivity extends Activity {
             case 11:customizeHome();break;case 12:pinSettings();break;case 13:configureStremioAddon();break;
             case 14:ultimateDiagnostics();break;case 15:ultimateCollections();break;
             case 16:ultimateKidSettings();break;case 17:ultimateScanFollowed(true);break;
-            case 18:source.setExperimentalCatalogEnabled(!source.experimentalCatalogEnabled());home();break;
+            case 18:source.setExperimentalCatalogEnabled(!source.experimentalCatalogEnabled());loadedMovies.clear();loadedSeries.clear();new UltimateCatalogCache(this).clear();home();break;
         }}).setNegativeButton("بازگشت",null).show();
     }
     private List<FarsiPlexTitle> ultimateVisible(List<FarsiPlexTitle> titles){
@@ -1875,7 +1859,7 @@ public final class MainActivity extends Activity {
         super.onStop();
     }
     @Override protected void onDestroy(){
-        heroHandler.removeCallbacks(rotateHero);
+        heroHandler.removeCallbacksAndMessages(null);
         destroyed=true;generation++;localIo.shutdownNow();source.close();images.close();aiResolver.close();super.onDestroy();
     }
 }

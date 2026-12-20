@@ -1,4 +1,6 @@
 import test from 'node:test';
+import { webcrypto } from 'node:crypto';
+if (!globalThis.crypto) globalThis.crypto = webcrypto;
 import assert from 'node:assert/strict';
 import { publicPage, videoCandidates, directMedia, handle, createState, loadSources, matchPage, secureEquals, readTextLimited } from './index.mjs';
 import { createBudget } from './limits.mjs';
@@ -84,7 +86,9 @@ test('DeepSeek daily budget stops paid searches', async () => {
   const e = { ...env(), DEEPSEEK_DAILY_LIMIT: '0' };
   let searched = false;
   const mock = async (url) => { if (url === page) return html('<p>nothing</p>'); if (url.includes('deepseek')) searched = true; throw Error('unexpected ' + url); };
-  const data = await (await run(request(), e, mock)).json();
+  const state = createState(e);
+  const data = await (await handle(request(), e, mock, state)).json();
+  assert.equal(state.searched.get(page), undefined);
   assert.equal(searched, false);
   assert.equal(data.status, 'unavailable');
   assert.match(data.reason, /budget/i);
@@ -328,4 +332,18 @@ test('a failing KV namespace degrades to the per-isolate budget instead of throw
   assert.equal(await budget.take(), true);
   assert.equal(await budget.take(), true);
   assert.equal(await budget.take(), false, 'the cap still holds while KV is down');
+});
+
+test('oversized streamed request is cancelled before the remaining body is read', async () => {
+  let cancelled = false;
+  const stream = new ReadableStream({
+    start(c) { c.enqueue(new Uint8Array(4096)); c.enqueue(new Uint8Array(1)); },
+    cancel() { cancelled = true; }
+  });
+  const req = new Request('https://w.dev/resolve', {
+    method:'POST', headers:{'X-Pooyan-Token':TOKEN, 'Content-Type':'application/json'},
+    body:stream, duplex:'half'
+  });
+  assert.equal((await run(req)).status,413);
+  assert.equal(cancelled,true);
 });

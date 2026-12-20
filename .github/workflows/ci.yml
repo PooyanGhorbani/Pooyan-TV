@@ -71,10 +71,10 @@ jobs:
           fi
       - name: JVM unit tests (incl. Robolectric D-pad / focus tests)
         env:
-          POOYAN_PLAYER_CHECK: ${{ github.ref == 'refs/heads/fix/pooyan-tv-0.9.4-stability' && github.event_name == 'push' && '1' || '0' }}
+          POOYAN_PLAYER_CHECK: ${{ github.ref == 'refs/heads/fix/pooyan-tv-0.9.5-review' && github.event_name == 'push' && '1' || '0' }}
         run: ./gradlew --no-daemon --stacktrace testDebugUnitTest
       - name: Show public playback diagnostic without media URLs
-        if: github.ref == 'refs/heads/fix/pooyan-tv-0.9.4-stability' && github.event_name == 'push'
+        if: github.ref == 'refs/heads/fix/pooyan-tv-0.9.5-review' && github.event_name == 'push'
         run: grep -E '(episode |movie |catalog )' app/build/test-results/testDebugUnitTest/*LivePlayerShapeTest.xml || true
       - name: Android lint
         run: ./gradlew --no-daemon --stacktrace lintDebug
@@ -99,7 +99,7 @@ jobs:
           cp "$apk" "dist/Pooyan-TV-v$name-preview.apk"
           (cd dist && sha256sum "Pooyan-TV-v$name-preview.apk" > SHA256SUMS.txt && cat SHA256SUMS.txt)
       - name: Assemble and verify the separate playback test install
-        if: github.ref == 'refs/heads/fix/pooyan-tv-0.9.4-stability'
+        if: github.ref == 'refs/heads/fix/pooyan-tv-0.9.5-review'
         shell: bash
         run: |
           set -euo pipefail
@@ -107,11 +107,11 @@ jobs:
           apk=app/build/outputs/apk/playbackPreview/app-playbackPreview.apk
           tools="$ANDROID_HOME/build-tools/35.0.0"
           "$tools/aapt" dump badging "$apk" > preview-badging.txt
-          grep -F "package: name='com.pooyan.namakadetv.preview094stability' versionCode='59' versionName='0.9.4'" preview-badging.txt
-          grep -F "application-label:'Pooyan TV 0.9.4'" preview-badging.txt
+          grep -F "package: name='com.pooyan.namakadetv.preview095review' versionCode='60' versionName='0.9.5'" preview-badging.txt
+          grep -F "application-label:'Pooyan TV 0.9.5'" preview-badging.txt
           "$tools/apksigner" verify --verbose --print-certs "$apk"
-          cp "$apk" dist/Pooyan-TV-v0.9.4-stability.apk
-          (cd dist && sha256sum Pooyan-TV-v0.9.4-stability.apk | tee -a SHA256SUMS.txt)
+          cp "$apk" dist/Pooyan-TV-v0.9.5-review.apk
+          (cd dist && sha256sum Pooyan-TV-v0.9.5-review.apk | tee -a SHA256SUMS.txt)
       - name: Verify the preview signing certificate (only with the persistent key)
         if: ${{ steps.key.outputs.persistent == 'true' }}
         shell: bash
@@ -146,9 +146,8 @@ jobs:
           retention-days: 14
 
   emulator-dpad:
-    name: Android TV emulator (manual)
-    if: ${{ github.event_name == 'workflow_dispatch' && inputs.run_emulator }}
-    needs: android
+    name: Android TV emulator
+    if: ${{ (github.event_name == 'workflow_dispatch' && inputs.run_emulator) || (github.event_name == 'push' && github.ref == 'refs/heads/fix/pooyan-tv-0.9.5-review') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 50
     steps:

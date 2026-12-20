@@ -37,7 +37,7 @@ public final class FarsiPlexRepository {
             }
             if(status!=200)throw new IOException("FarsiPlex: HTTP "+status);
             String contentType=response.contentType();
-            if(contentType==null||!contentType.toLowerCase().contains("text/html"))throw new IOException("صفحهٔ HTML دریافت نشد.");
+            if(contentType==null||!contentType.toLowerCase(java.util.Locale.ROOT).contains("text/html"))throw new IOException("صفحهٔ HTML دریافت نشد.");
             return response.parse();
         }
         throw new IOException("هدایت‌های بیش از حد");
@@ -94,7 +94,7 @@ public final class FarsiPlexRepository {
             List<FarsiPlexTitle> items=new ArrayList<>();String error=null;
             try{
                 String url="https://farsiplex.com/?s="+java.net.URLEncoder.encode(SearchPolicy.normalize(query),"UTF-8");
-                Connection.Response response=Jsoup.connect(url).followRedirects(false).timeout(11000).maxBodySize(1800000).ignoreHttpErrors(true).execute();
+                Connection.Response response=Jsoup.connect(url).userAgent(FarsiPlexPlayback.CLIENT).followRedirects(false).timeout(11000).maxBodySize(1800000).ignoreHttpErrors(true).execute();
                 if(response.statusCode()!=200)throw new IOException("HTTP "+response.statusCode());
                 String html=response.body();items.addAll(FarsiPlexParser.listing(html,url,"movie"));items.addAll(FarsiPlexParser.listing(html,url,"series"));
             }catch(Exception e){error="جست‌وجوی سایت انجام نشد؛ دوباره تلاش کنید.";}

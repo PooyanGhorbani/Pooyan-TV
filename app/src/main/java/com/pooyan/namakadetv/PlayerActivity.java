@@ -75,7 +75,7 @@ public final class PlayerActivity extends Activity {
     /** Polls delayed subtitle cues only while some are waiting; with no subtitle delay it never wakes the UI thread. */
     private final Runnable cueTicker=new Runnable(){public void run(){if(player!=null){List<Cue> cues=cueQueue.poll(player.getCurrentPosition());if(cues!=null)captions.setCues(cues);}if(!cueQueue.isEmpty())handler.postDelayed(this,100);}};
     private List<FarsiPlexTitle> episodeContext=new ArrayList<>();private FarsiPlexTitle nextEpisode;
-    private UnifiedRepository nextRepository;private CatalogImages nextImages;private AlertDialog nextDialog,advancedDialog;
+    private UnifiedRepository nextRepository;private CatalogImages nextImages;private AlertDialog nextDialog,advancedDialog,resumeDialog;
     private EpisodeOrder.Countdown nextCountdown;
     private final Runnable nextTicker=new Runnable(){public void run(){if(stopping||nextDialog==null||!nextDialog.isShowing()||nextCountdown==null)return;boolean advance=player!=null&&EpisodeOrder.advancing(player.isPlaying(),player.getPlaybackState()==Player.STATE_ENDED,player.getPlayWhenReady());if(nextCountdown.tick(advance,!stopping)){playNextEpisode();return;}nextDialog.setTitle("قسمت بعد · "+nextCountdown.remaining()+" ثانیه"+(advance?"":" · مکث"));handler.postDelayed(this,1000);}};
     private LibraryStore library;
@@ -150,7 +150,7 @@ public final class PlayerActivity extends Activity {
         if(resumePrompt)resumePlayWhenReady=false;
         initLayout();
         if(currentCandidate==null)exhausted(SourceHealth.Failure.NETWORK);else initPlayer();
-        if(resumePrompt&&currentCandidate!=null)new AlertDialog.Builder(this).setOnKeyListener(this::dialogMediaKey).setTitle("ادامهٔ تماشا")
+        if(resumePrompt&&currentCandidate!=null)resumeDialog=new AlertDialog.Builder(this).setOnKeyListener(this::dialogMediaKey).setTitle("ادامهٔ تماشا")
             .setMessage("ادامه از "+PlaybackResumePolicy.time(pendingPosition)+" یا تماشا از ابتدا؟")
             .setPositiveButton("ادامه",(d,w)->startChoice(false))
             .setNegativeButton("از ابتدا",(d,w)->startChoice(true))
@@ -554,12 +554,12 @@ public final class PlayerActivity extends Activity {
         long duration = player.getDuration();
         long position = playbackPosition();
         if (recovery.pending() && duration<=0 && compatibleDuration>0) duration=compatibleDuration;
-        if(player.getPlaybackState()==Player.STATE_ENDED){library.complete(name,streamUrl,pageUrl,duration>0?duration:0);if(!ultimateKey.isEmpty())new UltimateProgressStore(this).saveForPage(ultimateKey,pageUrl==null?"":pageUrl,Math.max(0,duration),duration,true);return;}
+        long safeDuration=duration>0&&duration!=C.TIME_UNSET?duration:0;
+        if(player.getPlaybackState()==Player.STATE_ENDED){library.complete(name,streamUrl,pageUrl,safeDuration);if(!ultimateKey.isEmpty())new UltimateProgressStore(this).saveForPage(ultimateKey,pageUrl==null?"":pageUrl,safeDuration,safeDuration,true);return;}
         if(position<=0&&player.getPlaybackState()==Player.STATE_READY){library.removePlayback(streamUrl,pageUrl);return;}
-        library.savePlayback(name, streamUrl, pageUrl, Math.max(0, position),
-                duration > 0 && duration != C.TIME_UNSET ? duration : 0);
-        if(!ultimateKey.isEmpty())new UltimateProgressStore(this).saveForPage(ultimateKey,pageUrl==null?"":pageUrl,position,duration,
-            library.isComplete(position,duration));
+        library.savePlayback(name, streamUrl, pageUrl, Math.max(0, position), safeDuration);
+        if(!ultimateKey.isEmpty())new UltimateProgressStore(this).saveForPage(ultimateKey,pageUrl==null?"":pageUrl,position,safeDuration,
+            library.isComplete(position,safeDuration));
     }
 
     @Override public boolean dispatchKeyEvent(KeyEvent e) {
@@ -590,7 +590,7 @@ public final class PlayerActivity extends Activity {
             if (key == KeyEvent.KEYCODE_MENU || key == KeyEvent.KEYCODE_SETTINGS ||
                     key == KeyEvent.KEYCODE_PROG_YELLOW) {
                 revealControls();
-                if (controls != null && controls.getChildCount() > 0) controls.getChildAt(1).requestFocus();
+                if (controls != null && controls.getChildCount() > 1) controls.getChildAt(1).requestFocus();
                 return true;
             }
             if (controls != null && controls.isShown() &&
@@ -602,11 +602,11 @@ public final class PlayerActivity extends Activity {
             if (controls != null && !controls.isShown()) {
                 if (key == KeyEvent.KEYCODE_DPAD_LEFT || key == KeyEvent.KEYCODE_DPAD_RIGHT) {
                     seekBy(key == KeyEvent.KEYCODE_DPAD_LEFT ? -10000 : 10000);
-                    revealControls();seekBar.requestFocus();return true;
+                    revealControls();if(seekBar!=null&&seekBar.isEnabled())seekBar.requestFocus();return true;
                 }
                 if (key == KeyEvent.KEYCODE_DPAD_CENTER || key == KeyEvent.KEYCODE_ENTER ||
                         key == KeyEvent.KEYCODE_DPAD_UP || key == KeyEvent.KEYCODE_DPAD_DOWN) {
-                    revealKey=key;revealControls(); controls.getChildAt(1).requestFocus(); return true;
+                    revealKey=key;revealControls(); if(controls.getChildCount()>1)controls.getChildAt(1).requestFocus(); return true;
                 }
             }
         }
@@ -619,6 +619,10 @@ public final class PlayerActivity extends Activity {
             // stale resume position read once when the Activity was created.
             initPlayer();
         }
+    }
+    private void dismissDialogs(){
+        if(resumeDialog!=null){resumeDialog.dismiss();resumeDialog=null;}
+        if(advancedDialog!=null){advancedDialog.dismiss();advancedDialog=null;}
     }
     @Override protected void onStop() {
         stopping=true;playbackGeneration++;switching=false;nextLoading=false;cancelNext();handler.removeCallbacks(cueTicker);cueQueue.clear();
@@ -990,19 +994,21 @@ public final class PlayerActivity extends Activity {
             });
         }
         if(candidates.size()>1 && failure!=SourceHealth.Failure.ACCESS) {
-            dialog.setNeutralButton("انتخاب منبع دیگر",(d,w)->{
-                List<PlaybackCandidate> choices=new ArrayList<>();
-                for(PlaybackCandidate c:candidates)
-                    if(!c.url.equals(streamUrl))choices.add(c);
-                String[] labels=new String[choices.size()];
-                for(int i=0;i<choices.size();i++)labels[i]=UltimateSourceChoice.quality(choices.get(i).height);
-                new AlertDialog.Builder(this).setTitle("انتخاب منبع دیگر").setItems(labels,(sub,i)->{
-                    playerErrorShown=false;
-                    resumePlayWhenReady=wasPlaying;
-                    if(player!=null)player.setPlayWhenReady(wasPlaying);
-                    switchQualitySource(choices.get(i));
-                }).setOnCancelListener(sub->finish()).show();
-            });
+            List<PlaybackCandidate> choices=new ArrayList<>();
+            for(PlaybackCandidate c:candidates)
+                if(!c.url.equals(streamUrl))choices.add(c);
+            if(!choices.isEmpty()){
+                dialog.setNeutralButton("انتخاب منبع دیگر",(d,w)->{
+                    String[] labels=new String[choices.size()];
+                    for(int i=0;i<choices.size();i++)labels[i]=UltimateSourceChoice.quality(choices.get(i).height);
+                    new AlertDialog.Builder(this).setTitle("انتخاب منبع دیگر").setItems(labels,(sub,i)->{
+                        playerErrorShown=false;
+                        resumePlayWhenReady=wasPlaying;
+                        if(player!=null)player.setPlayWhenReady(wasPlaying);
+                        switchQualitySource(choices.get(i));
+                    }).setOnCancelListener(sub->finish()).show();
+                });
+            }
         }
         dialog.show();
     }
@@ -1035,7 +1041,7 @@ public final class PlayerActivity extends Activity {
         state.putBoolean("prompt",resumePrompt);
     }
     @Override protected void onDestroy() {
-        cancelRecovery();handler.removeCallbacksAndMessages(null);verifier.shutdownNow();if(nextRepository!=null)nextRepository.close();if(nextImages!=null)nextImages.close();
+        dismissDialogs();cancelRecovery();handler.removeCallbacksAndMessages(null);verifier.shutdownNow();if(nextRepository!=null)nextRepository.close();if(nextImages!=null)nextImages.close();
         super.onDestroy();
     }
 }

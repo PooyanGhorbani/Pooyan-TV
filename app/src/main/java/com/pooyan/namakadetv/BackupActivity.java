@@ -32,7 +32,7 @@ public final class BackupActivity extends Activity {
         add(layout,"بازگشت",this::finish);setContentView(layout);
     }
     private void add(LinearLayout layout,String text,Runnable click){Button b=new Button(this);b.setText(text);b.setOnClickListener(v->click.run());layout.addView(b);}
-    private void info(String text){runOnUiThread(()->{if(!isFinishing())status.setText(text);});}
+    private void info(String text){runOnUiThread(()->{if(!isFinishing()&&!isDestroyed())status.setText(text);});}
     private void pick(boolean importFile){
         Intent i=new Intent(importFile?Intent.ACTION_OPEN_DOCUMENT:Intent.ACTION_CREATE_DOCUMENT);
         i.addCategory(Intent.CATEGORY_OPENABLE);i.setType("application/json");

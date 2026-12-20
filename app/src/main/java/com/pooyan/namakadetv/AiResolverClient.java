@@ -15,7 +15,8 @@ public final class AiResolverClient {
     private final Activity activity;
     private final ExecutorService executor=Executors.newSingleThreadExecutor();
     public AiResolverClient(Activity activity){this.activity=activity;}
-    public void resolve(String endpoint,String accessCode,String page,String title,Callback callback){
+    public synchronized void resolve(String endpoint,String accessCode,String page,String title,Callback callback){
+        if(executor.isShutdown())return;
         executor.execute(()->{
             String found="", message="";HttpURLConnection connection=null;
             try {
@@ -67,6 +68,6 @@ public final class AiResolverClient {
             activity.runOnUiThread(()->{if(!activity.isFinishing()&&!activity.isDestroyed())callback.receive(url,info);});
         });
     }
-    public void close(){executor.shutdownNow();}
+    public synchronized void close(){executor.shutdownNow();}
 }
 

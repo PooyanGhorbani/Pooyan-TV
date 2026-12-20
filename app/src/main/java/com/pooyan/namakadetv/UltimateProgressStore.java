@@ -35,9 +35,10 @@ public final class UltimateProgressStore {
     }
     public void saveForPage(String key,String page,long position,long duration,boolean complete){
         save(key,position,duration,complete);
-        if(!key.isEmpty()&&!page.isEmpty())prefs.edit().putString("page_"+UltimateIdentity.sha256(PlaybackResumePolicy.identity("",page)).substring(0,24),key).apply();
+        if(key!=null&&!key.isEmpty()&&page!=null&&!page.isEmpty())prefs.edit().putString("page_"+UltimateIdentity.sha256(PlaybackResumePolicy.identity("",page)).substring(0,24),key).apply();
     }
     public void forgetPage(String page){
+        if(page==null||page.isEmpty())return;
         String index="page_"+UltimateIdentity.sha256(PlaybackResumePolicy.identity("",page)).substring(0,24);
         clear(prefs.getString(index,""));prefs.edit().remove(index).apply();
     }

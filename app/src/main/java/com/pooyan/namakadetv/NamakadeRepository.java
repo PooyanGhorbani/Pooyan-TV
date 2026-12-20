@@ -53,8 +53,8 @@ public final class NamakadeRepository {
             List<FarsiPlexTitle> found=new ArrayList<>();String error=null;
             try{
                 String url=NamakadeCatalog.BASE+"/search?page=livesearch&searchField="+java.net.URLEncoder.encode(SearchPolicy.normalize(text),"UTF-8");
-                Connection.Response response=Jsoup.connect(url).method(Connection.Method.POST).followRedirects(false).ignoreHttpErrors(true).timeout(9000).maxBodySize(600000).execute();
-                if(response.statusCode()!=200||response.contentType()==null||!response.contentType().contains("text/html"))throw new IOException("public search unavailable");
+                Connection.Response response=Jsoup.connect(url).userAgent(FarsiPlexPlayback.CLIENT).method(Connection.Method.POST).followRedirects(false).ignoreHttpErrors(true).timeout(9000).maxBodySize(600000).execute();
+                if(response.statusCode()!=200||response.contentType()==null||!response.contentType().toLowerCase(java.util.Locale.ROOT).contains("text/html"))throw new IOException("public search unavailable");
                 found=NamakadeCatalog.searchListing(response.body());
             }catch(Exception e){error="جست‌وجوی یکی از منابع در دسترس نیست؛ نتیجه‌های سایر منابع نمایش داده می‌شوند.";}
             List<FarsiPlexTitle> result=found;String message=error;activity.runOnUiThread(()->callback.receive(result,message));

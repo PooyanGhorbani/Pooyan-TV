@@ -34,7 +34,7 @@ public final class MaintenanceActivity extends Activity {
         add(l,"بازگشت",this::finish);
     }
     private void add(LinearLayout l,String title,Runnable action){Button b=new Button(this);b.setText(title);b.setOnClickListener(v->action.run());l.addView(b);}
-    private void info(String text){runOnUiThread(()->{if(!isFinishing())status.setText(text);});}
+    private void info(String text){runOnUiThread(()->{if(!isFinishing()&&!isDestroyed())status.setText(text);});}
     private static long bytes(File file){if(!file.exists())return 0;if(file.isFile())return file.length();long n=0;File[] children=file.listFiles();if(children!=null)for(File f:children)n+=bytes(f);return n;}
     private static void deleteTree(File file){if(file.isDirectory()){File[] children=file.listFiles();if(children!=null)for(File f:children)deleteTree(f);}if(file.exists())file.delete();}
     private void checkSources(){info("در حال بررسی اتصال عمومی…");

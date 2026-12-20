@@ -195,8 +195,8 @@ const tooMany = (retryAfter, code = 'rate_limited') => fail(429, code, 'Too many
 async function readBody(request) {
   const declared = Number(request.headers.get('content-length') || 0);
   if (declared > MAX_BODY) return { error: fail(413, 'too_large', 'Request too large') };
-  const text = await request.text();
-  if (new TextEncoder().encode(text).length > MAX_BODY) return { error: fail(413, 'too_large', 'Request too large') };
+  const text = await readTextLimited(request, MAX_BODY);
+  if (text === null) return { error: fail(413, 'too_large', 'Request too large') };
   try {
     const value = JSON.parse(text);
     if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error('shape');
@@ -255,9 +255,11 @@ export async function handle(request, env = {}, fetcher = fetch, state = stateFo
       if (!env.DEEPSEEK_API_KEY || !body.value.title.trim()) search.warning = 'DeepSeek key or title is not configured';
       else if (state.searched.get(match.url)) search.warning = 'Search was already tried recently for this page';
       else {
-        state.searched.set(match.url, true, 6 * 3600_000);
         if (!(await createBudget(env, state.budgetState).take())) search.warning = 'Daily DeepSeek budget reached';
-        else search = await searchAlternatePages(match, body.value.title, env, call, sources);
+        else {
+          state.searched.set(match.url, true, 6 * 3600_000);
+          search = await searchAlternatePages(match, body.value.title, env, call, sources);
+        }
       }
     }
     for (const alternate of search.pages) {

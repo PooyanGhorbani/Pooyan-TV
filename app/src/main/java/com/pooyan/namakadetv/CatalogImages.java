@@ -31,12 +31,29 @@ public final class CatalogImages {
     private static boolean isPoster(String url){return ImageUrlPolicy.allowed(url);}
     private final java.util.Set<String> inFlight=new java.util.HashSet<>();
     private final java.util.Map<String,Long> failedUntil=new java.util.HashMap<>();
+    // Store callbacks on their own view. A weak-key map still retains views through callback values.
+    private static final class Binding {
+        final String url;
+        final android.view.View.OnAttachStateChangeListener attach;
+        final android.view.ViewTreeObserver.OnPreDrawListener draw;
+        Binding(String url, android.view.View.OnAttachStateChangeListener attach,
+                android.view.ViewTreeObserver.OnPreDrawListener draw){
+            this.url=url; this.attach=attach; this.draw=draw;
+        }
+    }
     public void load(ImageView view,String url){
-        if(!isPoster(url))return;
-        if(!url.equals(view.getTag()))view.setImageDrawable(null);view.setTag(url);
+        Binding old=(Binding)view.getTag(R.id.poster_binding);
+        if(old!=null){
+            view.removeOnAttachStateChangeListener(old.attach);
+            if(view.getViewTreeObserver().isAlive())view.getViewTreeObserver().removeOnPreDrawListener(old.draw);
+            view.setTag(R.id.poster_binding,null);
+        }
+        if(old==null || !old.url.equals(url))view.setImageDrawable(null);
+        if(pool.isShutdown() || url==null || !isPoster(url))return;
         android.view.ViewTreeObserver.OnPreDrawListener listener=new android.view.ViewTreeObserver.OnPreDrawListener(){
             public boolean onPreDraw(){
-                if(!url.equals(view.getTag())){if(view.getViewTreeObserver().isAlive())view.getViewTreeObserver().removeOnPreDrawListener(this);return true;}
+                Binding current=(Binding)view.getTag(R.id.poster_binding);
+                if(current==null || current.draw!=this || pool.isShutdown()){if(view.getViewTreeObserver().isAlive())view.getViewTreeObserver().removeOnPreDrawListener(this);return true;}
                 android.graphics.Rect visible=new android.graphics.Rect();
                 if(!view.isShown()||!view.getGlobalVisibleRect(visible)){if(view.getDrawable()!=null)view.setImageDrawable(null);return true;}
                 if(view.getDrawable()!=null)return true;
@@ -45,11 +62,13 @@ public final class CatalogImages {
                 return true;
             }
         };
-        view.getViewTreeObserver().addOnPreDrawListener(listener);
-        view.addOnAttachStateChangeListener(new android.view.View.OnAttachStateChangeListener(){
+        android.view.View.OnAttachStateChangeListener attach=new android.view.View.OnAttachStateChangeListener(){
             public void onViewAttachedToWindow(android.view.View v){if(v.getViewTreeObserver().isAlive()){v.getViewTreeObserver().removeOnPreDrawListener(listener);v.getViewTreeObserver().addOnPreDrawListener(listener);}}
             public void onViewDetachedFromWindow(android.view.View v){if(v.getViewTreeObserver().isAlive())v.getViewTreeObserver().removeOnPreDrawListener(listener);}
-        });
+        };
+        view.setTag(R.id.poster_binding,new Binding(url,attach,listener));
+        view.getViewTreeObserver().addOnPreDrawListener(listener);
+        view.addOnAttachStateChangeListener(attach);
     }
     private void fetch(ImageView view,String url){
         if(pool.isShutdown())return;inFlight.add(url);
@@ -70,7 +89,7 @@ public final class CatalogImages {
                 if(code>=300&&code<400){String next=con.getHeaderField("Location");con.disconnect();con=null;if(next==null)return null;target=new URL(new URL(target),next).toString();if(!isPoster(target))return null;continue;}
                 if(code!=200)return null;break;
             }
-            if(con==null||con.getContentType()==null||!con.getContentType().startsWith("image/")||con.getContentLength()>2200000)return null;
+            if(con==null||con.getContentType()==null||!con.getContentType().toLowerCase(java.util.Locale.ROOT).startsWith("image/")||con.getContentLength()>2200000)return null;
             try(InputStream input=con.getInputStream();ByteArrayOutputStream out=new ByteArrayOutputStream()){
                 byte[] chunk=new byte[8192];int n;while((n=input.read(chunk))!=-1){if(out.size()+n>2200000)return null;out.write(chunk,0,n);}
                 byte[] bytes=out.toByteArray();BitmapFactory.Options opts=new BitmapFactory.Options();opts.inJustDecodeBounds=true;BitmapFactory.decodeByteArray(bytes,0,bytes.length,opts);
@@ -83,5 +102,5 @@ public final class CatalogImages {
             android.util.Log.d("CatalogImages","Poster download failed: "+e.getClass().getSimpleName());return null;
         }finally{if(con!=null)con.disconnect();}
     }
-    public void close(){pool.shutdownNow();}
+    public void close(){pool.shutdownNow();synchronized(INSTANCES){INSTANCES.remove(this);}}
 }

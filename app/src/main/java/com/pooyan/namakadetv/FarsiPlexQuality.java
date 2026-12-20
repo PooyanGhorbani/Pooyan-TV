@@ -49,8 +49,8 @@ final class FarsiPlexQuality {
             if (!"https".equals(source.getScheme()) || !"cdn2.farsiland.com".equals(source.getRawAuthority())
                     || source.getRawQuery() != null || source.getRawFragment() != null) return null;
             String path = source.getRawPath();
-            if (!path.matches("/(?:movies|series)/[a-zA-Z0-9._/-]+\\.mp4")
-                    || !source.normalize().getRawPath().equals(path)) return null;
+            if (path == null || !path.matches("/(?:movies|series)/[a-zA-Z0-9._/-]+\\.mp4")
+                    || !path.equals(source.normalize().getRawPath())) return null;
             Matcher marker = RES.matcher(path);
             if (!marker.find(path.lastIndexOf('/') + 1)) return null;
             int height = Integer.parseInt(marker.group());

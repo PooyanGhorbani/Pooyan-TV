@@ -95,11 +95,11 @@ public final class LibraryStore {
             upsert("favorites", new Entry(title, url, url, 0, 0, System.currentTimeMillis(), poster), 50);
         }
     }
-    public void removeBookmark(String url) {
+    public void removeBookmark(String url) {synchronized(preferences){
         List<Entry> list = read("favorites");
         list.removeIf(e -> e.url.equals(url));
         write("favorites", list, 50);
-    }
+    }}
     public boolean hasBookmark(String url) {
         for (Entry e : bookmarks()) if (e.url.equals(url)) return true;
         return false;
@@ -140,13 +140,13 @@ public final class LibraryStore {
         preferences.edit().putBoolean(forgottenKey(page,stream),true).apply();
         for(String key:new String[]{"watched","completed","resume"}){List<Entry> list=read(key);list.removeIf(e->PlaybackResumePolicy.identity(e.url,e.pageUrl).equals(id));write(key,list,200);}
     }}
-    public void clearHistory(){preferences.edit().remove("watched").remove("completed").remove("resume").apply();}
+    public void clearHistory(){synchronized(preferences){preferences.edit().remove("watched").remove("completed").remove("resume").apply();}}
     public boolean isComplete(long position,long duration){return PlaybackResumePolicy.completed(position,duration,preferences.getInt("completion",97));}
     private String forgottenKey(String page,String stream){return "forgotten_"+UltimateIdentity.sha256(PlaybackResumePolicy.identity(stream,page)).substring(0,24);}
     public boolean forgotten(String page,String stream){return preferences.getBoolean(forgottenKey(page,stream),false);}
     private void clearForgotten(String page,String stream){preferences.edit().remove(forgottenKey(page,stream)).apply();}
     public void completion(int percent){preferences.edit().putInt("completion",Math.max(90,Math.min(99,percent))).apply();}
-    public void clear() {
+    public void clear() {synchronized(preferences){
         preferences.edit().clear().apply();
-    }
+    }}
 }

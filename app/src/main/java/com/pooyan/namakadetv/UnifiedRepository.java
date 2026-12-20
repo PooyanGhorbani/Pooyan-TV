@@ -153,5 +153,5 @@ public final class UnifiedRepository {
  boolean experimentalCatalogEnabled(){return movieland.enabled();}
  void setExperimentalCatalogEnabled(boolean enabled){movieland.setEnabled(enabled);invalidate();}
  public void invalidate(){cache.clear();detailIndex.clear();variants.clear();searchGeneration++;revision++;}
- public void close(){closed=true;handler.removeCallbacksAndMessages(null);main.close();alternate.close();addon.close();archive.close();movieland.close();cache.clear();detailIndex.clear();}
+ public void close(){closed=true;handler.removeCallbacksAndMessages(null);main.close();alternate.close();addon.close();archive.close();movieland.close();cache.clear();detailIndex.clear();variants.clear();}
 }

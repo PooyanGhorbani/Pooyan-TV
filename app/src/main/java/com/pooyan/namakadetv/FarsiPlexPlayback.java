@@ -23,7 +23,7 @@ import javax.net.ssl.SSLException;
 public final class FarsiPlexPlayback {
     private static final String SITE = FarsiPlexUrlPolicy.SITE;
     private static final String WATCH = SITE + "/play/";
-    static final String CLIENT = "PooyanTV/0.9.4 (Android TV; public catalog client)";
+    static final String CLIENT = "PooyanTV/0.9.5 (Android TV; public catalog client)";
 
     private FarsiPlexPlayback() {}
 
@@ -84,7 +84,8 @@ public final class FarsiPlexPlayback {
         final String[] referrer = {SITE + "/"};
         // The fresh session owns its cookie jar. Never reuse it for another title or for media.
         return resolve(episode, (url, post, id, ignored) -> {
-            boolean frame = URI.create(url).getPath().matches("/jwplayer/?");
+            String reqPath = URI.create(url).getPath();
+            boolean frame = reqPath != null && reqPath.matches("/jwplayer/?");
             Connection c = session.newRequest().url(url).userAgent(CLIENT).followRedirects(false)
                     .ignoreHttpErrors(true).timeout(timeout(deadline, frame ? 5500 : 9000)).maxBodySize(1_000_000)
                     .referrer(post && !page.isEmpty() ? page : referrer[0]);

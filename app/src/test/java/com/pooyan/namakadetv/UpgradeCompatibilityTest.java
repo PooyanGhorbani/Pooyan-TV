@@ -18,8 +18,8 @@ import org.robolectric.annotation.Config;
 public class UpgradeCompatibilityTest {
     @Test public void applicationIdAndVersionLineAreUnchangedAndIncreasing() {
         assertTrue("debug keeps the preview package id", BuildConfig.APPLICATION_ID.equals("com.pooyan.namakadetv.dev083catalog"));
-        assertEquals("0.9.4", BuildConfig.VERSION_NAME);
-        assertTrue("versionCode must exceed v0.9.3 (58)", BuildConfig.VERSION_CODE > 58);
+        assertEquals("0.9.5", BuildConfig.VERSION_NAME);
+        assertTrue("versionCode must exceed v0.9.4 (59)", BuildConfig.VERSION_CODE > 59);
         assertTrue(UpdatePolicy.newer("v0.9.0", "0.8.9"));
         assertFalse(UpdatePolicy.newer("v0.8.9", "0.9.0"));
         assertTrue(UpdatePolicy.validAsset(
@@ -35,6 +35,18 @@ public class UpgradeCompatibilityTest {
         assertEquals(page,lib.resumeList().get(0).url);
         assertEquals(page,lib.watched().get(0).url);
         assertEquals(123000L,lib.getResumePosition(url+"2",page));
+    }
+
+    @Test public void malformedProfileDoesNotHideTheRemainingUser() {
+        Context c=ApplicationProvider.getApplicationContext();
+        SharedPreferences prefs=c.getSharedPreferences("family_profiles",0);
+        prefs.edit().putString("profiles","[null,1,{}, {'id':'guest','name':'Guest'}]")
+             .putString("active","missing").commit();
+        ProfileStore profiles=new ProfileStore(c);
+        assertEquals("guest",profiles.active());
+        assertEquals(1,profiles.list().length());
+        assertFalse(profiles.delete("guest"));
+        assertTrue(profiles.edit("guest","Guest",1));
     }
 
     @Test public void startupKeepsProfilesHistoryFavoritesPinAndSettings() throws Exception {
