@@ -1,4 +1,6 @@
-# Pooyan TV v0.9.0 — پایداری، امنیت و ناوبری ریموت
+# مستندات تاریخی Pooyan TV v0.9.0
+
+راهنمای نسخهٔ فعلی در [README.md](README.md) است.
 
 > این نسخه روی پایهٔ v0.8.9 ساخته شده؛ شناسهٔ برنامه و تنظیمات امضا بدون تغییر ماند (`com.pooyan.namakadetv.dev083catalog` برای debug/preview).
 > جزئیات کامل: `docs/V090_RELEASE_FA.md` · منابع و امنیت Worker: `docs/WORKER_SOURCES_FA.md`.
