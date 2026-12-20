@@ -44,35 +44,20 @@ def get(opener, path, body=None, ref=SITE + '/'):
         return r.read(1800000).decode('utf-8', 'replace')
 
 
-class NoRedirect(web.HTTPRedirectHandler):
-    def redirect_request(self, *args):
-        return None
-
-
-def media(raw):
-    import ipaddress
-    import socket
-    u=urls.urlsplit(raw)
-    if u.scheme!='https' or u.netloc!='cdn2.farsiland.com' or not re.fullmatch(r'/(?:movies|series)/[a-zA-Z0-9._/-]+\.mp4',u.path) or '..' in u.path:
-        print('source outside allowed site')
-        return
-    try:
-        if not all(ipaddress.ip_address(a[4][0]).is_global for a in socket.getaddrinfo(u.netloc,443)):
-            print('source private address')
-            return
-        req=web.Request(raw,headers={'Range':'bytes=0-4095', 'Referer':SITE+'/', 'Accept-Encoding':'identity'})
-        with web.build_opener(NoRedirect).open(req,timeout=10) as r:
-            part=r.read(4096)
-            total=r.headers.get('Content-Range','').split('/')[-1] or r.headers.get('Content-Length','')
-            print('source check',HEIGHT.findall(u.path),r.status,'mp4',part[4:8]==b'ftyp',
-                  'size',int(total) if total.isdecimal() else 0)
-    except web.HTTPError as e:
-        target=urls.urlsplit(e.headers.get('Location',''))
-        print('source check',HEIGHT.findall(u.path),e.code,'redirect to known player',
-              target.netloc in ['pl.farsiplex.buzz','pl.farsiland.buzz','cdn2.farsiland.com'],
-              'quality',HEIGHT.findall(target.path),'host',target.netloc if re.fullmatch('[a-z0-9.-]{1,60}',target.netloc) else '-')
-    except Exception as e:
-        print('source check',HEIGHT.findall(u.path),type(e).__name__,type(getattr(e,'reason',None)).__name__)
+def assess(op,url,ref,src):
+    req=web.Request(url,headers={'Referer':ref,'Cache-Control':'no-cache','Pragma':'no-cache'})
+    with op.open(req,timeout=10) as r:
+        html=r.read(1000000).decode('utf-8','replace')
+        cache=r.headers.get('CF-Cache-Status')
+        m=re.search(r'\b(?:var|const|let)\s+jw\s*=\s*(?=\{)',html)
+        if not m:
+            print('source no public config')
+            return None
+        config,_=json.JSONDecoder().raw_decode(html[m.end():])
+        uri=urls.urlsplit(config.get('file',''))
+        print('source',HEIGHT.findall(src.path),'received',HEIGHT.findall(uri.path),'same path',src.path==uri.path,
+              'approved host',uri.netloc=='pl.farsiplex.buzz','cache',cache if cache in ('MISS','HIT','DYNAMIC') else 'other')
+        return uri
 
 
 def sample(label, path):
@@ -90,7 +75,13 @@ def sample(label, path):
     field = next(i for i in Elements(form[1]).find('input') if i.get('name') == 'id')
     if not re.fullmatch('[0-9]{1,9}', field['value']):
         return
-    play = get(op, '/play/', urls.urlencode({'id':field['value']}).encode(), SITE+path)
+    req=web.Request(SITE+'/play/',data=urls.urlencode({'id':field['value']}).encode(),headers={'Origin':SITE,'Referer':SITE+path})
+    with op.open(req,timeout=10) as r:
+        play=r.read(1800000).decode('utf-8','replace')
+        ref=r.geturl()
+    for part in re.findall(r'<li[^>]*class=["\x27][^"\x27]*player_option[^>]*>(.*?)</li>',play,re.I|re.S)[:5]:
+        text=re.sub('<[^>]+>',' ',part)
+        print('source options',re.findall(r'480p?|720p?|1080p?|VIP|HD|Premium|Free|Login|Subscri\w+|Sign in|دسترسی|اشتراک|ورود',text,re.I))
     frames = [urls.urljoin(SITE, f.get('src') or f.get('data-src') or '') for f in Elements(play).find('iframe')]
     approved = [u for u in frames if re.fullmatch(r'https://farsiplex\.com/jwplayer/?(?:\?.*)?', u)]
     print(label, 'published players', len(approved), 'distinct',len(set(approved)))
@@ -98,7 +89,16 @@ def sample(label, path):
         params=urls.parse_qs(urls.urlsplit(url).query)
         src=params.get('source',[''])[0]
         if params.get('type')==['mp4'] and params.get('id')==[field['value']]:
-            media(src)
+            u=urls.urlsplit(src)
+            if set(params)!={'id','source','type'} or u.query or u.netloc!='cdn2.farsiland.com':
+                continue
+            actual=assess(op,url,ref,u)
+            if actual and u.path!=actual.path:
+                # An unsigned, public player document can be stale. Request a fresh copy once.
+                # Never alter a media address or a signed query.
+                import time
+                print('source refresh follows')
+                assess(op,url+'&_='+str(int(time.time()*1000)),ref,u)
 
 
 for label in ['movie', 'episode']:
