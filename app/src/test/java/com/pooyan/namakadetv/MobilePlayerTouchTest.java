@@ -29,6 +29,14 @@ import org.robolectric.shadows.ShadowLooper;
 @RunWith(RobolectricTestRunner.class)
 @Config(sdk = 34, qualifiers = "w800dp-h360dp-land-xhdpi")
 public final class MobilePlayerTouchTest {
+    @Test public void fourSecondsAfterTouchEnds() {
+        assertEquals(4000L, PlayerOverlayTouchPolicy.AUTO_HIDE_DELAY_MS);
+        PlayerOverlayTouchPolicy policy = new PlayerOverlayTouchPolicy();
+        policy.onDown(0,100,100,0,true,false);
+        assertTrue(policy.isTouchActive());
+        policy.onUp(0,100,100,5000,8,true,true);
+        assertFalse(policy.isTouchActive());
+    }
 
     private static Object field(Object target, String name) throws Exception {
         Field f = PlayerActivity.class.getDeclaredField(name);

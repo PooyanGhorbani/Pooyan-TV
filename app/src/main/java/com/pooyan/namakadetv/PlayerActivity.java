@@ -150,7 +150,7 @@ public final class PlayerActivity extends Activity {
     }
     private void scheduleAutoHide(){
         handler.removeCallbacks(hideControls);
-        if(!stopping&&!isFinishing()&&areControlsVisible()&&canAutoHideControls()){
+        if(!touchPolicy.isTouchActive()&&!stopping&&!isFinishing()&&areControlsVisible()&&canAutoHideControls()){
             handler.postDelayed(hideControls,PlayerOverlayTouchPolicy.AUTO_HIDE_DELAY_MS);
         }
     }
@@ -161,7 +161,7 @@ public final class PlayerActivity extends Activity {
         if (playerView != null) { playerView.setFocusable(true); playerView.requestFocus(); }
     }
     private final Runnable hideControls = () -> {
-        if(!canAutoHideControls())return;
+        if(touchPolicy.isTouchActive()||!canAutoHideControls())return;
         hideControlsNow();
     };
 
@@ -558,6 +558,7 @@ public final class PlayerActivity extends Activity {
     private void flushPendingSeek(){
         handler.removeCallbacks(commitPendingSeek);
         long target=seekDebouncer.consume();
+        if(target>=0) scheduleAutoHide();
         if(target<0||player==null||switching||!canSeek())return;
         player.seekTo(target);
         updateTimeline();
@@ -792,6 +793,7 @@ public final class PlayerActivity extends Activity {
             boolean controlsVisible = areControlsVisible();
             float touchSlop = ViewConfiguration.get(this).getScaledTouchSlop();
             if (action == MotionEvent.ACTION_DOWN) {
+                handler.removeCallbacks(hideControls);
                 boolean inOverlay = controlsVisible && isTouchInsideOverlay(ev.getX(), ev.getY());
                 applyTouchAction(touchPolicy.onDown(
                         ev.getPointerId(0), ev.getX(), ev.getY(), ev.getEventTime(), controlsVisible, inOverlay));
@@ -810,6 +812,7 @@ public final class PlayerActivity extends Activity {
                 PlayerOverlayTouchPolicy.Action result = touchPolicy.onUp(
                         ev.getPointerId(idx), ev.getX(idx), ev.getY(idx), ev.getEventTime(), touchSlop,
                         areControlsVisible(), canAutoHideControls());
+                if (result == PlayerOverlayTouchPolicy.Action.NONE) scheduleAutoHide();
                 if (result != PlayerOverlayTouchPolicy.Action.NONE) {
                     applyTouchAction(result);
                     if (result == PlayerOverlayTouchPolicy.Action.REVEAL_AND_SCHEDULE
@@ -819,6 +822,7 @@ public final class PlayerActivity extends Activity {
                 }
             } else if (action == MotionEvent.ACTION_CANCEL) {
                 applyTouchAction(touchPolicy.onCancel());
+                scheduleAutoHide();
             }
             return handled;
         }
@@ -854,6 +858,7 @@ public final class PlayerActivity extends Activity {
     }
 
     @Override public boolean dispatchKeyEvent(KeyEvent e) {
+        if (areControlsVisible() && (e.getAction()==KeyEvent.ACTION_DOWN || e.getAction()==KeyEvent.ACTION_UP)) scheduleAutoHide();
         if(e.getAction()==KeyEvent.ACTION_UP&&(e.getKeyCode()==revealKey||e.getKeyCode()==KeyEvent.KEYCODE_BACK)){revealKey=-1;return true;}
         if (e.getAction() == KeyEvent.ACTION_DOWN) {
             int key = e.getKeyCode();

@@ -40,8 +40,8 @@ public final class V0910TazhibGoldTest {
     }
 
     @Test public void tazhibGoldPaletteAndVersionUpgradeAreConsistent() {
-        assertEquals("0.9.11", BuildConfig.VERSION_NAME);
-        assertEquals(66, BuildConfig.VERSION_CODE);
+        assertEquals("0.9.12", BuildConfig.VERSION_NAME);
+        assertEquals(67, BuildConfig.VERSION_CODE);
         assertTrue(UpdatePolicy.newer("v0.9.10", "0.9.9"));
         assertFalse(UpdatePolicy.newer("v0.9.9", "0.9.10"));
         assertEquals(0xFF0E0B09, TvUi.BG);

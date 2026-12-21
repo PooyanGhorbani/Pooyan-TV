@@ -5,7 +5,7 @@ package com.pooyan.namakadetv;
  * Completely independent of D-pad/KeyEvent handling so Android TV navigation is untouched.
  */
 final class PlayerOverlayTouchPolicy {
-    static final long AUTO_HIDE_DELAY_MS = 9000L;
+    static final long AUTO_HIDE_DELAY_MS = 4000L;
     static final long MAX_TAP_DURATION_MS = 500L;
 
     enum Action {
@@ -27,6 +27,8 @@ final class PlayerOverlayTouchPolicy {
     int activePointerId() {
         return activePointerId;
     }
+
+    boolean isTouchActive() { return pointerActive; }
 
     boolean isTouchInOverlay() {
         return pointerActive && startedInOverlay;
