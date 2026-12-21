@@ -1,0 +1,24 @@
+name: Publish signed Pooyan TV 0.9.12
+on:
+  push:
+    branches: [ota-publish-0912]
+permissions:
+  contents: write
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -eu
+          echo "443e5d5a8e0e4bf59a0a77b79b63fd3c937cd4a3e476f13e0af74b8b64a7a089  Pooyan-TV-v0.9.12-premium-stable.apk" | sha256sum -c -
+          gh release create v0.9.12 Pooyan-TV-v0.9.12-premium-stable.apk --target 2ec9a4c773b4220a5e5f2377ec0e14759c87e288 --title "Pooyan TV 0.9.12 — Player controls" --notes "کنترل‌های پخش پس از ۴ ثانیه بی‌کاری مخفی می‌شوند. هنگام جابه‌جایی زمان یا استفاده از تنظیمات، کنترل‌ها باز می‌مانند."
+          for i in {1..10}; do
+            if gh api 'repos/PooyanGhorbani/Pooyan-TV/releases?per_page=40' | jq -e '.[] | select(.tag_name=="v0.9.12" and .draft==false and .prerelease==false) | .assets[] | select(.name=="Pooyan-TV-v0.9.12-premium-stable.apk" and .digest=="sha256:443e5d5a8e0e4bf59a0a77b79b63fd3c937cd4a3e476f13e0af74b8b64a7a089")' >/dev/null; then curl -fsSL "https://github.com/PooyanGhorbani/Pooyan-TV/releases/download/v0.9.12/Pooyan-TV-v0.9.12-premium-stable.apk" -o test.apk; echo "443e5d5a8e0e4bf59a0a77b79b63fd3c937cd4a3e476f13e0af74b8b64a7a089  test.apk" | sha256sum -c -; echo OTA_OK; exit 0; fi
+            sleep 5
+          done
+          exit 1
