@@ -1,0 +1,24 @@
+name: Publish signed Pooyan TV 0.9.11
+on:
+  push:
+    branches: [ota-publish-0911]
+permissions:
+  contents: write
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -eu
+          echo "23a1ad4db55ebc7146e8c1c12dfbdf014bec41bd8f305279965b133578682b07  Pooyan-TV-v0.9.11-premium-stable.apk" | sha256sum -c -
+          gh release create v0.9.11 Pooyan-TV-v0.9.11-premium-stable.apk --target c4d454ebe9b3a050eb4798edaf05f8cdb369e62f --title "Pooyan TV 0.9.11 — Mobile Player Fix" --notes "برای نمایش دوبارهٔ نوار زمان و اطلاعات فیلم روی تصویر بزنید. هنگام کشیدن نوار زمان کنترل‌ها باز می‌مانند."
+          for i in {1..10}; do
+            if curl -fsSL 'https://api.github.com/repos/PooyanGhorbani/Pooyan-TV/releases?per_page=40' | jq -e '.[] | select(.tag_name=="v0.9.11" and .draft==false and .prerelease==false) | .assets[] | select(.name=="Pooyan-TV-v0.9.11-premium-stable.apk" and .digest=="sha256:23a1ad4db55ebc7146e8c1c12dfbdf014bec41bd8f305279965b133578682b07")' >/dev/null; then echo OTA_OK; exit 0; fi
+            sleep 5
+          done
+          exit 1
