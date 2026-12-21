@@ -276,7 +276,7 @@ public class RemoteNavigationTest {
         android.app.AlertDialog dialog=org.robolectric.shadows.ShadowAlertDialog.getLatestAlertDialog();
         assertNotNull(dialog);
         android.widget.ListView menu=dialog.getListView();
-        assertEquals(3,menu.getCount());
+        assertEquals(4,menu.getCount());
         assertEquals("1080p",menu.getItemAtPosition(0));
         assertEquals("720p",menu.getItemAtPosition(1));
         assertEquals("480p",menu.getItemAtPosition(2));

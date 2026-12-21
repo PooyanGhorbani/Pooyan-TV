@@ -18,8 +18,8 @@ import org.robolectric.annotation.Config;
 public class UpgradeCompatibilityTest {
     @Test public void applicationIdAndVersionLineAreUnchangedAndIncreasing() {
         assertTrue("debug keeps the preview package id", BuildConfig.APPLICATION_ID.equals("com.pooyan.namakadetv.dev083catalog"));
-        assertEquals("0.9.5", BuildConfig.VERSION_NAME);
-        assertTrue("versionCode must exceed v0.9.4 (59)", BuildConfig.VERSION_CODE > 59);
+        assertEquals("0.9.6", BuildConfig.VERSION_NAME);
+        assertTrue("versionCode must exceed v0.9.5 (60)", BuildConfig.VERSION_CODE > 60);
         assertTrue(UpdatePolicy.newer("v0.9.0", "0.8.9"));
         assertFalse(UpdatePolicy.newer("v0.8.9", "0.9.0"));
         assertTrue(UpdatePolicy.validAsset(

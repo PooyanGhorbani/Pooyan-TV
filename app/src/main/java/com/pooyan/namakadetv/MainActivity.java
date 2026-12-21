@@ -1698,13 +1698,23 @@ public final class MainActivity extends Activity {
         info("تریلر مستقیم معتبر موجود نیست.");
     }
     private void choosePlaybackQuality(FarsiPlexTitle item,List<PlaybackCandidate> qualities,boolean trial){
-        String[] labels=new String[qualities.size()];
+        android.content.SharedPreferences prefs=ProfileStore.data(this,"player_preferences");
+        int preferred=prefs.getInt("preferred_height",0);
+        String[] labels=new String[qualities.size()+1];
         for(int i=0;i<qualities.size();i++)labels[i]=qualities.get(i).height+"p";
-        new AlertDialog.Builder(this).setTitle("کیفیت تصویر")
+        labels[qualities.size()]="خودکار · تنظیم با سرعت اینترنت";
+        new AlertDialog.Builder(this).setTitle("کیفیت تصویر · "+(preferred==0?"خودکار":preferred+"p"))
             .setItems(labels,(dialog,index)->{
-                PlaybackCandidate choice=qualities.get(index);
-                ultimateManualRequest=choice.url;
-                play(item.name,choice.url,item.url,trial?item.trialStreams:null);
+                if(index==qualities.size()){
+                    prefs.edit().putInt("preferred_height",0).apply();
+                    ultimateManualRequest="";
+                    play(item.name,qualities.get(0).url,item.url,trial?item.trialStreams:null);
+                }else{
+                    PlaybackCandidate choice=qualities.get(index);
+                    prefs.edit().putInt("preferred_height",choice.height).apply();
+                    ultimateManualRequest=choice.url;
+                    play(item.name,choice.url,item.url,trial?item.trialStreams:null);
+                }
             }).setNegativeButton("بازگشت",null).show();
     }
     private void ultimateChooseSource(FarsiPlexTitle item){
