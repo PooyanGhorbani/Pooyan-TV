@@ -1,54 +1,59 @@
 package com.pooyan.namakadetv;
-
 import android.content.Context;
 import android.content.SharedPreferences;
-import org.json.JSONObject;
 import java.net.HttpURLConnection;
 import java.net.URL;
 import java.io.InputStream;
 import java.io.ByteArrayOutputStream;
-import java.nio.charset.StandardCharsets;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
-/** Data-only configuration; never downloads code, site URLs, scripts or arbitrary selectors. */
+/** Signed, bounded data settings. Invalid or stale input cannot replace the last known good rules. */
 public final class SourceRules {
     private SourceRules(){}
-    private static final String CONFIG = "https://raw.githubusercontent.com/PooyanGhorbani/Pooyan-TV/main/config/source-rules-v1.json";
-    private static final ExecutorService EXEC=Executors.newSingleThreadExecutor();
+    private static final String CONFIG="https://raw.githubusercontent.com/PooyanGhorbani/Pooyan-TV/refs/heads/fix/pooyan-tv-0.9.8-cinema/config/source-rules-v2.json";
+    private static final ExecutorService EXEC=Executors.newSingleThreadExecutor(r->{Thread t=new Thread(r,"source-rules");t.setDaemon(true);return t;});
     private static final long PERIOD=24*60*60*1000L;
+    private static volatile SignedSourceConfig active=SignedSourceConfig.DEFAULT;
     public interface Callback {void done(String message);}
-    private static SharedPreferences prefs(Context c){return c.getApplicationContext().getSharedPreferences("source_rules_v1",Context.MODE_PRIVATE);}
-    private static void apply(int attempts,int http,int decode){SourceHealth.configure(attempts,http*1000L,decode*1000L);}
+    private static SharedPreferences prefs(Context c){return c.getApplicationContext().getSharedPreferences("source_rules_v2",Context.MODE_PRIVATE);}
+    private static synchronized void apply(SignedSourceConfig c){active=c;SourceHealth.configure(c.attempts,c.http*1000L,c.decode*1000L);}
+    static boolean jwFirst(){return active.jwFirst;}
+    private static SignedSourceConfig read(String value){try{return SignedSourceConfig.verify(value);}catch(Exception e){return SignedSourceConfig.DEFAULT;}}
     public static void initialize(Context context){
         SharedPreferences p=prefs(context);
-        apply(p.getInt("attempts",3),p.getInt("http",60),p.getInt("decode",600));
+        apply(read(p.getString("active","")));
         if(System.currentTimeMillis()-p.getLong("last_checked",0)>PERIOD)refresh(context,null);
     }
-    public static void refresh(Context context,Callback callback){
+    static synchronized boolean accept(Context c,String envelope)throws Exception{
+        SignedSourceConfig next=SignedSourceConfig.verify(envelope);
+        SharedPreferences p=prefs(c);
+        if(next.version<=p.getInt("highest",0))return false;
+        if(!p.edit().putString("previous",p.getString("active","")).putString("active",envelope).putInt("highest",next.version).commit())return false;
+        apply(next);return true;
+    }
+    /** Roll back locally, without lowering the anti-replay version floor. */
+    public static synchronized void rollback(Context c){
+        SharedPreferences p=prefs(c);
+        String previous=p.getString("previous","");
+        if(p.edit().putString("active",previous).remove("previous").commit())apply(read(previous));
+    }
+    public static void refresh(Context context,Callback cb){
         Context app=context.getApplicationContext();
         EXEC.execute(()->{
-            String message="تنظیمات منابع تغییری نکرد.";HttpURLConnection c=null;
+            String message="قواعد امضاشده تغییری نکرد.";HttpURLConnection c=null;
+            SharedPreferences p=prefs(app);
             try{
-                c=(HttpURLConnection)new URL(CONFIG).openConnection();c.setConnectTimeout(9000);c.setReadTimeout(9000);
-                c.setInstanceFollowRedirects(false);c.setRequestProperty("Accept","application/json");
-                if(c.getResponseCode()!=200||c.getContentLength()>8192)throw new IllegalStateException("پاسخ تنظیمات معتبر نیست");
+                c=(HttpURLConnection)new URL(CONFIG).openConnection();c.setConnectTimeout(8000);c.setReadTimeout(8000);c.setInstanceFollowRedirects(false);
+                c.setRequestProperty("Accept","application/json");
+                if(c.getResponseCode()!=200||c.getContentLength()>8192)throw new IllegalStateException("response");
                 ByteArrayOutputStream out=new ByteArrayOutputStream();
-                try(InputStream in=c.getInputStream()){byte[] b=new byte[1024];int n;while((n=in.read(b))!=-1){if(out.size()+n>8192)throw new IllegalStateException("config too large");out.write(b,0,n);}}
-                JSONObject j=new JSONObject(out.toString("UTF-8"));
-                if(!"pooyan-source-rules".equals(j.optString("type"))||j.optInt("schema")!=1)throw new IllegalStateException("قالب ناشناخته");
-                int version=j.optInt("version",0);SharedPreferences p=prefs(app);
-                int attempts=j.getInt("maxAttempts"),http=j.getInt("httpCooldownSec"),decode=j.getInt("decodeCooldownSec");
-                if(version<1||attempts<1||attempts>3||http<30||http>180||decode<180||decode>900)throw new IllegalStateException("مقادیر غیرمجاز");
-                p.edit().putLong("last_checked",System.currentTimeMillis()).apply();
-                if(version>p.getInt("version",0)){
-                    p.edit().putInt("version",version).putInt("attempts",attempts).putInt("http",http).putInt("decode",decode).apply();
-                    apply(attempts,http,decode);message="قواعد ایمن منابع به نسخهٔ "+version+" بروزرسانی شدند.";
-                }
-            }catch(Exception e){message="آپدیت تنظیمات منابع ممکن نشد؛ تنظیمات قبلی حفظ شد. "+e.getMessage();}
-            finally{if(c!=null)c.disconnect();}
-            if(callback!=null)callback.done(message);
+                try(InputStream in=c.getInputStream()){byte[] b=new byte[1024];int n;while((n=in.read(b))!=-1){if(out.size()+n>8192)throw new IllegalStateException("size");out.write(b,0,n);}}
+                if(accept(app,out.toString("UTF-8")))message="قواعد امضاشدهٔ منابع به‌روز شد.";
+            }catch(Exception e){message="دریافت یا امضای تنظیمات معتبر نبود؛ تنظیمات سالم قبلی حفظ شد.";}
+            finally{if(c!=null)c.disconnect();p.edit().putLong("last_checked",System.currentTimeMillis()).apply();}
+            if(cb!=null)cb.done(message);
         });
     }
-    public static String summary(Context c){SharedPreferences p=prefs(c);return "قواعد منابع: v"+p.getInt("version",0)+" · تلاش مجاز "+p.getInt("attempts",3)+" · آخرین بررسی "+(p.getLong("last_checked",0)>0?new java.util.Date(p.getLong("last_checked",0)).toString():"انجام نشده");}
+    public static String summary(Context c){return "قواعد امضاشده: v"+active.version+" · تلاش مجاز "+active.attempts+" · "+(active.jwFirst?"JW اول":"HTML5 اول")+" · بالاترین نسخه "+prefs(c).getInt("highest",0);}
 }

@@ -22,15 +22,20 @@ final class FarsiPlexSources {
     boolean configSeen, invalidConfig, rejected, wrongQuality;
 
     void collect(Document player, String html, String page) {
-        for (Element el : player.select("video[src], video source[src]")) {
-            add(el.absUrl("src"), el.attr("label") + " " + el.attr("res"), page);
-        }
+        boolean jwFirst=SourceRules.jwFirst();
+        if(!jwFirst)collectHtml(player,page);
         // Old embeds also return just the configuration, with no script element.
         if (player.select("script").isEmpty()) parseScript(html, page);
         else for (Element script : player.select("script:not([src])")) {
             parseScript(script.data(), page);
             if (entries.size() >= LIMIT) break;
         }
+        if(jwFirst)collectHtml(player,page);
+    }
+
+    private void collectHtml(Document player,String page){
+        for(Element el:player.select("video[src], video source[src]"))
+            add(el.absUrl("src"),el.attr("label")+" "+el.attr("res"),page);
     }
 
     private void parseScript(String text, String page) {

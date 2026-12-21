@@ -67,17 +67,6 @@ public final class CatalogOrdering {
     }
 
     static int relevance(FarsiPlexTitle item, String query) {
-        String q = SearchPolicy.normalize(query);
-        if (q.isEmpty()) return 0;
-        int best = match(SearchPolicy.normalize(item.name), q, 100, 80, 50);
-        for (String alias : item.aliases)
-            best = Math.max(best, match(SearchPolicy.normalize(alias), q, 95, 75, 45));
-        return best;
-    }
-
-    private static int match(String value, String query, int exact, int prefix, int contains) {
-        if (value.equals(query)) return exact;
-        if (value.startsWith(query)) return prefix;
-        return value.contains(query) ? contains : 0;
+        return SearchPolicy.score(item,query);
     }
 }

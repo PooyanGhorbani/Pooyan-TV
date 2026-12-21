@@ -58,8 +58,9 @@ public final class UpdaterActivity extends Activity {
     private static boolean previewPackage(String name) {
         return "com.pooyan.namakadetv.dev083catalog".equals(name);
     }
+    private static boolean cinemaPackage(String name){return "com.pooyan.namakadetv.preview098cinema".equals(name);}
     private static boolean supportedChannel(String name) {
-        return stablePackage(name) || previewPackage(name);
+        return stablePackage(name) || previewPackage(name) || cinemaPackage(name);
     }
 
     @Override public void onCreate(Bundle saved) {
@@ -82,7 +83,7 @@ public final class UpdaterActivity extends Activity {
         version.setText("نسخهٔ نصب‌شده: " + BuildConfig.VERSION_NAME + " (" + BuildConfig.VERSION_CODE + ")\n"
                 + "شناسه: " + getPackageName() + "\n"
                 + (stablePackage(getPackageName()) ? "کانال: پایدار (GitHub Releases)"
-                        : previewPackage(getPackageName()) ? "کانال: پیش‌نمایش (GitHub Pre-releases)"
+                        : (previewPackage(getPackageName())||cinemaPackage(getPackageName())) ? "کانال: پیش‌نمایش (GitHub Pre-releases)"
                         : "کانال: پیش‌نمایش قدیمی؛ فقط APK سازگار با شناسه و امضای یکسان"));
         version.setTextColor(0xffdddddd);
         version.setTextSize(15);
@@ -187,7 +188,8 @@ public final class UpdaterActivity extends Activity {
     }
 
     /** Separate signed channels; stable naming remains compatible with old clients. */
-    private static Release select(JSONArray releases, String installedVersion, boolean previewChannel) {
+    private static Release select(JSONArray releases, String installedVersion, boolean previewChannel) { return select(releases,installedVersion,previewChannel,false); }
+    private static Release select(JSONArray releases,String installedVersion,boolean previewChannel,boolean cinema) {
         Release best = null;
         for (int i = 0; i < Math.min(40, releases.length()); i++) {
             JSONObject r = releases.optJSONObject(i);
@@ -201,7 +203,7 @@ public final class UpdaterActivity extends Activity {
                 if (a == null) continue;
                 String name = a.optString("name", "");
                 String url = a.optString("browser_download_url", "");
-                String expectedSuffix = previewChannel ? "-preview.apk" : "-premium-stable.apk";
+                String expectedSuffix = cinema ? "-cinema.apk" : previewChannel ? "-preview.apk" : "-premium-stable.apk";
                 if (!name.endsWith(expectedSuffix) || !UpdatePolicy.validAsset(url, tag, name)) continue;
                 String digest = UpdatePolicy.sha256(a.optString("digest", ""));
                 if (digest.isEmpty()) continue;
@@ -229,7 +231,7 @@ public final class UpdaterActivity extends Activity {
                 JSONArray releases = fetchReleases();
                 app.getSharedPreferences("pooyan_updates", android.content.Context.MODE_PRIVATE).edit()
                         .putLong("last_successful_check", System.currentTimeMillis()).apply();
-                Release latest = select(releases, BuildConfig.VERSION_NAME, previewPackage(packageName));
+                Release latest = select(releases, BuildConfig.VERSION_NAME, previewPackage(packageName)||cinemaPackage(packageName),cinemaPackage(packageName));
                 Activity current = ref.get();
                 if (latest != null && current != null) current.runOnUiThread(() -> notifyWhenForeground(ref, latest, 0));
             } catch (Exception e) {
@@ -270,7 +272,7 @@ public final class UpdaterActivity extends Activity {
                     return;
                 }
                 Release release = select(fetchReleases(), BuildConfig.VERSION_NAME,
-                        previewPackage(getPackageName()));
+                        previewPackage(getPackageName())||cinemaPackage(getPackageName()),cinemaPackage(getPackageName()));
                 getSharedPreferences("pooyan_updates", MODE_PRIVATE).edit()
                         .putLong("last_successful_check", System.currentTimeMillis()).apply();
                 if (release == null) {

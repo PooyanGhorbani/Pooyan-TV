@@ -51,10 +51,11 @@ public final class CatalogImages {
         if(old==null || !old.url.equals(url))view.setImageDrawable(null);
         if(pool.isShutdown() || url==null || !isPoster(url))return;
         android.view.ViewTreeObserver.OnPreDrawListener listener=new android.view.ViewTreeObserver.OnPreDrawListener(){
+            private final android.graphics.Rect rect=new android.graphics.Rect();
             public boolean onPreDraw(){
                 Binding current=(Binding)view.getTag(R.id.poster_binding);
                 if(current==null || current.draw!=this || pool.isShutdown()){if(view.getViewTreeObserver().isAlive())view.getViewTreeObserver().removeOnPreDrawListener(this);return true;}
-                android.graphics.Rect visible=new android.graphics.Rect();
+                android.graphics.Rect visible=rect;
                 if(!view.isShown()||!view.getGlobalVisibleRect(visible)){if(view.getDrawable()!=null)view.setImageDrawable(null);return true;}
                 if(view.getDrawable()!=null)return true;
                 Bitmap cached=memory.get(url);if(cached!=null)view.setImageBitmap(cached);
@@ -71,7 +72,7 @@ public final class CatalogImages {
         view.addOnAttachStateChangeListener(attach);
     }
     private void fetch(ImageView view,String url){
-        if(pool.isShutdown())return;inFlight.add(url);
+        if(pool.isShutdown()||inFlight.size()>=24)return;inFlight.add(url);
         pool.submit(()->{Bitmap bitmap=download(url);if(bitmap!=null)memory.put(url,bitmap);
             activity.runOnUiThread(()->{inFlight.remove(url);
                 if(bitmap==null){if(failedUntil.size()>=256)failedUntil.clear();failedUntil.put(url,System.currentTimeMillis()+30000);}else failedUntil.remove(url);

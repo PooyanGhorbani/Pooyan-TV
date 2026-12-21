@@ -50,7 +50,7 @@ assert 'source.list(' in main and 'source.detail(' in main and 'source.search(' 
 assert 'TvPosterFocusPolicy' in main and 'requestFocus' in main
 assert 'FarsiPlexPlayback.resolveDetailed' in sources
 assert 'PlayerActivity.EXTRA_URL' in main
-assert "versionName '0.9.6'" in gradle
+assert "versionName '0.9.8'" in gradle
 assert "applicationIdSuffix '.dev083catalog'" in gradle
 assert 'sk-proj-' not in sources and 'DEEPSEEK_API_KEY' not in sources
 assert 'AiResolverClient' in main and 'resolveWithAI' in main

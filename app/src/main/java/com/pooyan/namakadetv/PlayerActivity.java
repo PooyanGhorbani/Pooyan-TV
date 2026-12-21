@@ -390,6 +390,7 @@ public final class PlayerActivity extends Activity {
                     if(recovery.ready())new UltimateDiagnostics(PlayerActivity.this).count("recovered");
                     ultimateLastError="";
                     if(!ultimateKey.isEmpty()&&currentCandidate!=null&&!currentCandidate.url.equals(ultimateLastReady)){
+                        SourceHealth.succeeded(currentCandidate.url);
                         new UltimateSourceStore(PlayerActivity.this).success(ultimateKey,currentCandidate.url);
                         new UltimateDiagnostics(PlayerActivity.this).count("success");
                         ultimateLastReady=currentCandidate.url;

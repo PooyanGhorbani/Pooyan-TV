@@ -67,6 +67,8 @@ public final class UnifiedRepository {
   List<FarsiPlexTitle> local=new ArrayList<>();Set<String> seen=new HashSet<>();
   for(Cache indexed:detailIndex.values())if(ResultPolicy.fresh(android.os.SystemClock.elapsedRealtime(),indexed.at,120000))
    for(FarsiPlexTitle title:indexed.items)if(SearchPolicy.matches(title,text)&&seen.add(title.url))local.add(title);
+  for(Cache indexed:cache.values())if(ResultPolicy.fresh(android.os.SystemClock.elapsedRealtime(),indexed.at,120000))
+   for(FarsiPlexTitle title:indexed.items)if(SearchPolicy.matches(title,text)&&seen.add(title.url)&&local.size()<120)local.add(title);
   p.first=local;
   FarsiPlexRepository.Result guarded=(v,e)->{if(token==searchGeneration&&!closed)cb.receive(v,e);};
   main.search(text,(v,e)->{List<FarsiPlexTitle> combined=new ArrayList<>(v);

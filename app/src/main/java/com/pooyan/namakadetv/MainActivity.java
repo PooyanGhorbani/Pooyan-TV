@@ -108,7 +108,7 @@ public final class MainActivity extends Activity {
         getWindow().getDecorView().setSystemUiVisibility(5894|View.SYSTEM_UI_FLAG_FULLSCREEN);
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         root=new FrameLayout(this);root.setBackgroundColor(BG);setContentView(root);
-        SourceRules.initialize(this);
+        if(!offlineUiTest)SourceRules.initialize(this);
         source=new UnifiedRepository(this);images=new CatalogImages(this);
         streams=new LocalStreams(this);aiResolver=new AiResolverClient(this);
         preferences=ProfileStore.data(this,"pooyan_farsiplex_v04");
@@ -172,7 +172,7 @@ public final class MainActivity extends Activity {
         navigation.setBackgroundColor(0xFF111626);
         navigation.setFocusable(false);
         TextView brand=text("POOYAN TV",18,WHITE,true);brand.setTag("navigation-brand");navigation.addView(brand,lp(-1,42));
-        TextView subtitle=text("سینمای خانگی",12,MUTED,false);subtitle.setTag("navigation-subtitle");navigation.addView(subtitle,lp(-1,25));
+        TextView subtitle=text("SMART CINEMA · 0.9.8",10,TvUi.ACCENT_LIGHT,true);subtitle.setTag("navigation-subtitle");navigation.addView(subtitle,lp(-1,25));
         TextView profileShortcut=button("◉  پروفایل",false,()->chooseProfile(false));
         profileShortcut.setTag("nav:پروفایل‌ها");profileShortcut.setContentDescription("پروفایل‌ها");
         profileShortcut.setCompoundDrawablesRelativeWithIntrinsicBounds(R.drawable.ic_nav_profile,0,0,0);
@@ -269,7 +269,7 @@ public final class MainActivity extends Activity {
         parentSeries=null;begin("home");heroSlides.clear();heroIndex=0;featured=null;
         FrameLayout hero=new FrameLayout(this);heroFrame=hero;
         hero.setBackground(new GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT,
-                new int[]{0xFF141824,0xFF1E2433,0xFF0B0D14}));
+                new int[]{0xFF151B2F,0xFF23253D,0xFF080B14}));
         featuredBackdrop=new ImageView(this);
         featuredBackdrop.setScaleType(ImageView.ScaleType.CENTER_CROP);featuredBackdrop.setAlpha(.62f);
         hero.addView(featuredBackdrop,new FrameLayout.LayoutParams(-1,-1));
@@ -291,7 +291,7 @@ public final class MainActivity extends Activity {
         story.setPadding(dp(35),dp(15),dp(22),dp(20));
         FrameLayout.LayoutParams storyParams=new FrameLayout.LayoutParams(-1,-1,Gravity.START);
         hero.addView(story,storyParams);
-        TextView eyebrow=text("POOYAN TV",12,0xFFB9A8FF,true);
+        TextView eyebrow=text("POOYAN TV · SMART CINEMA",12,0xFFB9A8FF,true);
         eyebrow.setLetterSpacing(.06f);story.addView(eyebrow,lp(-1,32));
         featuredTitle=text("در حال دریافت کاتالوگ",37,WHITE,true);
         featuredTitle.setMaxLines(2);featuredTitle.setMinHeight(dp(60));story.addView(featuredTitle,lp(-1,-2));
@@ -952,11 +952,20 @@ public final class MainActivity extends Activity {
 
         if("series".equals(item.kind)){
             int newly=complete?SeriesTracker.observe(this,item.url,item.episodes.size()):0;
-            if(complete){new UltimateFollowStore(this).observe(item,item.episodes);new EpisodeContextStore(this).remember(item);}
+            if(complete){UltimateFollowStore follow=new UltimateFollowStore(this);follow.observe(item,item.episodes);follow.acknowledge(item);new EpisodeContextStore(this).remember(item);}
             title("فصل‌ها و قسمت‌ها",complete?(newly>0?newly+" قسمت جدید از آخرین بازدید":"یک فصل را انتخاب کن و با ریموت حرکت کن"):"در حال دریافت قسمت‌ها…");
             List<LibraryStore.Entry> episodesCompleted=library.completed();
             List<LibraryStore.Entry> episodesWatched=library.watched();
             List<LibraryStore.Entry> episodesResume=library.resumeList();
+            int watchedCount=0;FarsiPlexTitle unwatched=null;
+            List<FarsiPlexTitle> orderedEpisodes=new ArrayList<>(item.episodes);orderedEpisodes.sort((a,b)->{int cmp=Integer.compare(a.season,b.season);return cmp!=0?cmp:Integer.compare(a.episode,b.episode);});
+            for(FarsiPlexTitle ep:orderedEpisodes){String seen=SeriesTracker.state(ep.url,episodesCompleted,episodesWatched,episodesResume);
+                if(seen.startsWith("✓"))watchedCount++;else if(unwatched==null)unwatched=ep;}
+            if(complete&&!item.episodes.isEmpty()){
+                TextView progress=text("پیشرفت سریال: "+watchedCount+" / "+item.episodes.size()+" قسمت",15,TvUi.SUCCESS,true);
+                content.addView(progress,lp(-1,34));
+                if(unwatched!=null){final FarsiPlexTitle next=unwatched;content.addView(button("▶ ادامهٔ سریال · "+next.name,true,()->{returnEpisodeUrl=next.url;parentSeries=item;detail(next);}),lp(-1,48));}
+            }
             if(complete&&item.episodes.isEmpty())content.addView(text("فهرست قسمت‌ها در صفحهٔ عمومی دریافت نشد.",15,MUTED,false),lp(-1,50));
             List<Integer> seasons=new ArrayList<>(DetailSeasonPolicy.seasons(item.episodes));
             for(int season:item.availableSeasons)if(!seasons.contains(season))seasons.add(season);
@@ -1169,7 +1178,7 @@ public final class MainActivity extends Activity {
     }
     private void askSearch(){
         EditText input=new EditText(this);input.setSingleLine(true);input.setTextColor(WHITE);input.setHintTextColor(MUTED);
-        input.setText(searchTerm);input.setHint("نام فیلم یا سریال…");input.setImeOptions(EditorInfo.IME_ACTION_SEARCH);
+        input.setText(searchTerm);input.setHint("فارسی، English یا Finglish…");input.setImeOptions(EditorInfo.IME_ACTION_SEARCH);
         AlertDialog dialog=new AlertDialog.Builder(this).setTitle("جست‌وجوی فیلم و سریال")
             .setView(input).setNeutralButton("🎙 صدا",(d,w)->voiceSearch()).setNegativeButton("لغو",null).setPositiveButton("جست‌وجو",(d,w)->search(input.getText().toString())).create();
         input.setOnEditorActionListener((v,id,event)->{
@@ -1209,10 +1218,14 @@ public final class MainActivity extends Activity {
             if(destroyed||generation!=token)return;
             Object focus=getCurrentFocus()==null?null:getCurrentFocus().getTag();
             searchRaw.clear();searchRaw.addAll(items);
+            List<FarsiPlexTitle> local=new ArrayList<>(loadedMovies);local.addAll(loadedSeries);
+            UltimateCatalogCache cached=new UltimateCatalogCache(this);local.addAll(cached.read("movie"));local.addAll(cached.read("series"));
+            java.util.Set<String> searchSeen=new java.util.HashSet<>();for(FarsiPlexTitle found:searchRaw)searchSeen.add(found.url);
+            for(FarsiPlexTitle candidate:local)if(searchRaw.size()<300&&SearchPolicy.matches(candidate,searchTerm)&&searchSeen.add(candidate.url))searchRaw.add(candidate);
             CatalogFirstSeen.record(this,items);
             renderFilteredSearch(error);
             if(focus!=null){View restored=root.findViewWithTag(focus);if(restored!=null)focusPoster(restored);}
-            info(items.size()+" نتیجه پیدا شد");
+            info(searchRaw.size()+" نتیجه پیدا شد");
         });
     }
     private void renderFilteredSearch(String error){
@@ -1360,7 +1373,8 @@ public final class MainActivity extends Activity {
             if(followed.isEmpty())content.addView(text("سریالی را از صفحهٔ جزئیات دنبال کن.",16,MUTED,false),lp(-1,75));
             for(UltimateFollowStore.Followed entry:followed){
                 FarsiPlexTitle item=new FarsiPlexTitle(entry.url,"series",entry.name);item.year=entry.year;
-                if(!new UltimateKidMode(this).enabled()&&!new UltimateWatchlist(this).marked("hidden",item))content.addView(button(entry.name,false,()->detail(item)),lp(-1,53));
+                int pending=entry.pending;
+                if(!new UltimateKidMode(this).enabled()&&!new UltimateWatchlist(this).marked("hidden",item))content.addView(button(entry.name+(pending>0?" · "+pending+" قسمت جدید":""),false,()->detail(item)),lp(-1,53));
             }
             content.addView(button("بررسی قسمت‌های جدید",false,()->ultimateScanFollowed(true)),lp(230,48));
         }else{
@@ -1431,9 +1445,13 @@ public final class MainActivity extends Activity {
         }
         homeRow(favoriteSlot,"فهرست من","ذخیره‌شده برای همین پروفایل",ultimateVisible(favorites));
         favoriteSlot.setVisibility(preferences.getBoolean("home_favorites",false)?View.VISIBLE:View.GONE);
+        List<FarsiPlexTitle> taste=new ArrayList<>(favorites);
+        java.util.Set<String> history=new java.util.HashSet<>();
+        for(LibraryStore.Entry watched:new LibraryStore(this).watched())history.add(watched.pageUrl);
+        for(FarsiPlexTitle item:catalog)if(history.contains(item.url)&&taste.size()<40)taste.add(item);
         homeRow(recommendSlot,"پیشنهاد برای شما","بر اساس ژانر لیست من و تماشای اخیر؛ فقط روی این دستگاه",
             UltimateTasteEngine.rank(ultimateVisible(CatalogOrdering.order(catalog,CatalogOrdering.NEWEST,null,"")),
-                favorites,new UltimateProgressStore(this).completedKeys(catalog),
+                taste,new UltimateProgressStore(this).completedKeys(catalog),
                 new UltimateWatchlist(this).markedIn("dislike",catalog),12));
         recommendSlot.setVisibility(preferences.getBoolean("home_recommendations",true)?View.VISIBLE:View.GONE);
         if(focus!=null){View v=root.findViewWithTag(focus);if(v!=null)v.requestFocus();}
@@ -1611,10 +1629,12 @@ public final class MainActivity extends Activity {
         }
         if(group==2){
             String[] options={"افزونه‌های منابع بین‌المللی (Stremio)","اتصال اختیاری موتور قدیمی",
-                "مرکز سلامت پخش","بررسی دستی قسمت‌های جدید"};
+                "مرکز سلامت پخش","بررسی دستی قسمت‌های جدید","به‌روزرسانی آنلاین تنظیمات منابع","بازگشت به قواعد سالم قبلی"};
             new AlertDialog.Builder(this).setTitle("منابع و اتصال").setItems(options,(d,n)->{
                 switch(n){case 0:configureStremioAddon();break;case 1:configureAI(null);break;
-                    case 2:ultimateDiagnostics();break;case 3:ultimateScanFollowed(true);break;}
+                    case 2:ultimateDiagnostics();break;case 3:ultimateScanFollowed(true);break;
+                    case 4:SourceRules.refresh(this,msg->runOnUiThread(()->{if(!destroyed)info(msg);}));break;
+                    case 5:new AlertDialog.Builder(this).setTitle("بازگشت تنظیمات منابع؟").setPositiveButton("بازگشت",(a,b)->{SourceRules.rollback(this);info(SourceRules.summary(this));}).setNegativeButton("لغو",null).show();break;}
             }).setNegativeButton("بازگشت",(d,n)->settingsUnlocked()).show();return;
         }
         if(group==3){
@@ -1819,7 +1839,8 @@ public final class MainActivity extends Activity {
     }
     private void ultimateDiagnostics(){
         new AlertDialog.Builder(this).setTitle("مرکز سلامت پخش")
-            .setMessage(new UltimateDiagnostics(this).summary()+"\n\nآدرس خصوصی و توکن ذخیره نمی‌شود.")
+            .setMessage(new UltimateDiagnostics(this).summary()+"\n\n"+SourceRules.summary(this)+"\n"+SourceHealth.summary()+"\n\nآدرس خصوصی و توکن ذخیره نمی‌شود.")
+            .setNegativeButton("آزمایش شبکه",(d,n)->{info("در حال آزمایش شبکه…");localIo.execute(()->{String result=CinemaDiagnostics.check(getApplicationContext());runOnUiThread(()->{if(!destroyed&&!isFinishing())new AlertDialog.Builder(this).setTitle("نتیجهٔ آزمایش اتصال").setMessage(result).setPositiveButton("بستن",null).show();});});})
             .setPositiveButton("بستن",null)
             .setNeutralButton("پاک‌کردن آمار",(d,n)->new UltimateDiagnostics(this).reset()).show();
     }

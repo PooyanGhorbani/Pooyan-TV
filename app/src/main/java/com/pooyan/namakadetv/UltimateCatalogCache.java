@@ -21,7 +21,7 @@ public final class UltimateCatalogCache {
             if(all.length()>=120)break;
             try{all.put(new JSONObject().put("url",UltimateIdentity.safePage(t.url))
                 .put("kind",t.kind).put("name",t.name).put("year",t.year)
-                .put("genre",t.genre).put("rating",t.rating).put("stableId",t.stableId).put("ageRating",t.ageRating).put("poster",DataTransfer.safePoster(t.poster)));}catch(Exception e){android.util.Log.w("UltimateCatalogCache","operation failed (ignored)",e);}
+                .put("aliases",new JSONArray(t.aliases.subList(0,Math.min(12,t.aliases.size())))).put("genre",t.genre).put("rating",t.rating).put("stableId",t.stableId).put("ageRating",t.ageRating).put("poster",DataTransfer.safePoster(t.poster)));}catch(Exception e){android.util.Log.w("UltimateCatalogCache","operation failed (ignored)",e);}
         }
         if(all.length()>0)prefs.edit().putString(k(kind),all.toString())
             .putLong("at_"+kind,System.currentTimeMillis()).apply();
@@ -37,6 +37,7 @@ public final class UltimateCatalogCache {
                 String url=o.optString("url","");if(!url.startsWith("https://")||url.length()>1200)continue;
                 String name=o.optString("name","");if(name.isEmpty())continue;
                 FarsiPlexTitle t=new FarsiPlexTitle(url,kind,name);
+                JSONArray aliases=o.optJSONArray("aliases");if(aliases!=null)for(int j=0;j<Math.min(12,aliases.length());j++){String alias=aliases.optString(j,"");if(!alias.isEmpty()&&alias.length()<200)t.aliases.add(alias);}
                 t.year=o.optString("year","");t.genre=o.optString("genre","");t.rating=o.optString("rating","");t.stableId=o.optString("stableId","");t.ageRating=o.optString("ageRating","");t.poster=DataTransfer.safePoster(o.optString("poster",""));
                 out.add(t);
             }

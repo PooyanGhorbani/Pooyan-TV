@@ -41,7 +41,9 @@ public final class UltimateFollowStore {
     public void acknowledge(FarsiPlexTitle series){prefs.edit().putInt(k("new_",series),0).apply();}
     public static final class Followed {
         public final String url,name,year;
-        Followed(String u,String n,String y){url=u;name=n;year=y;}
+        public final int pending;
+        Followed(String u,String n,String y){this(u,n,y,0);}
+        Followed(String u,String n,String y,int p){url=u;name=n;year=y;pending=p;}
     }
     public java.util.List<Followed> all(){
         java.util.List<Followed> out=new java.util.ArrayList<>();
@@ -49,7 +51,7 @@ public final class UltimateFollowStore {
             if(!x.getKey().startsWith("f_")||!Boolean.TRUE.equals(x.getValue()))continue;
             String id=x.getKey().substring(2),url=prefs.getString("url_"+id,"");
             if(!url.startsWith("https://")||url.length()>1000)continue;
-            out.add(new Followed(url,prefs.getString("name_"+id,""),prefs.getString("year_"+id,"")));
+            out.add(new Followed(url,prefs.getString("name_"+id,""),prefs.getString("year_"+id,""),prefs.getInt("new_"+id,0)));
             if(out.size()>=15)break;
         }
         return out;

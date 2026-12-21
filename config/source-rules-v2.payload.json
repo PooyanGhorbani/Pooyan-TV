@@ -1,0 +1,1 @@
+{"type":"pooyan-source-rules","schema":2,"version":1,"maxAttempts":3,"httpCooldownSec":60,"decodeCooldownSec":600,"parserOrder":"html-first"}

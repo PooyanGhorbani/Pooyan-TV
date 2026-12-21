@@ -1,0 +1,8 @@
+# Pooyan TV 0.9.8 Smart Cinema
+- Isolated package com.pooyan.namakadetv.preview098cinema. Previous 0.9.6 stays installed. Profile data is separate.
+- Remote rules: exact-byte RSA-3072 SHA-256 signature, pinned public key, version watermark, strict small schema. Config can adjust bounded retries/cooldowns and priority of existing HTML5/JW parsing; cannot add hosts, executable code, credentials or bypass media validation. An invalid refresh retains active rules. Settings allows reverting the previous signed rules or compiled defaults while retaining the replay watermark. Parser always attempts both supported formats.
+- To publish a new rules version: edit config/source-rules-v2.payload.json, increase version, run python3 scripts/sign-source-config.py config/source-rules-v2.payload.json /private/path/key.pem config/source-rules-v2.json, commit the two JSON files to the dedicated fix/pooyan-tv-0.9.8-cinema branch. Never commit the private PEM. The signing key is not the Android APK signing key.
+- Update checks: official GitHub pre-release asset suffix -cinema.apk only, digest, signing certificate and package checked before installation. No release is published by this development build.
+- Search: local bounded fuzzy and phonetic indexing supplements normal remote search; exact media identity still uses strict title verification. Search cannot find unknown uncached titles if remote search does not return them.
+- Series: show local progress/first incomplete episode and pending new followed episodes. No guessed episode metadata.
+- Recommendations: local favorites and recent watched catalog matches only.
