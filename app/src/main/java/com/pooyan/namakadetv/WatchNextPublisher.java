@@ -6,8 +6,8 @@ import android.content.Context;
 import android.database.Cursor;
 import android.net.Uri;
 import android.os.Build;
-import androidx.tvprovider.media.tv.TvContractCompat;
-import androidx.tvprovider.media.tv.WatchNextProgram;
+import android.media.tv.TvContract;
+import android.media.tv.TvContract.WatchNextPrograms;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
@@ -76,29 +76,24 @@ final class WatchNextPublisher {
         final String safeTitle = title == null || title.trim().isEmpty() ? "Pooyan TV" : title.trim();
         final boolean episode = "episode".equals(kind);
         EXEC.execute(() -> {
+            if (Build.VERSION.SDK_INT < 26) return;
             try {
                 ContentResolver resolver = app.getContentResolver();
-                WatchNextProgram.Builder builder = new WatchNextProgram.Builder()
-                        .setType(episode ? TvContractCompat.WatchNextPrograms.TYPE_TV_EPISODE
-                                : TvContractCompat.WatchNextPrograms.TYPE_MOVIE)
-                        .setWatchNextType(TvContractCompat.WatchNextPrograms.WATCH_NEXT_TYPE_CONTINUE)
-                        .setLastEngagementTimeUtcMillis(System.currentTimeMillis())
-                        .setTitle(safeTitle)
-                        .setIntentUri(deepLink)
-                        .setInternalProviderId(id)
-                        .setLastPlaybackPositionMillis((int) Math.min(Integer.MAX_VALUE, positionMs));
-                if (durationMs > 0) {
-                    builder.setDurationMillis((int) Math.min(Integer.MAX_VALUE, durationMs));
-                }
-                if (!safePoster.isEmpty()) {
-                    builder.setPosterArtUri(Uri.parse(safePoster));
-                }
-                ContentValues values = builder.build().toContentValues();
+                ContentValues values = new ContentValues();
+                values.put(WatchNextPrograms.COLUMN_TYPE, episode ? WatchNextPrograms.TYPE_TV_EPISODE : WatchNextPrograms.TYPE_MOVIE);
+                values.put(WatchNextPrograms.COLUMN_WATCH_NEXT_TYPE, WatchNextPrograms.WATCH_NEXT_TYPE_CONTINUE);
+                values.put(WatchNextPrograms.COLUMN_LAST_ENGAGEMENT_TIME_UTC_MILLIS, System.currentTimeMillis());
+                values.put(WatchNextPrograms.COLUMN_TITLE, safeTitle);
+                values.put(WatchNextPrograms.COLUMN_INTENT_URI, deepLink.toString());
+                values.put(WatchNextPrograms.COLUMN_INTERNAL_PROVIDER_ID, id);
+                values.put(WatchNextPrograms.COLUMN_LAST_PLAYBACK_POSITION_MILLIS, (int) Math.min(Integer.MAX_VALUE, positionMs));
+                if (durationMs > 0) values.put(WatchNextPrograms.COLUMN_DURATION_MILLIS, (int) Math.min(Integer.MAX_VALUE, durationMs));
+                if (!safePoster.isEmpty()) values.put(WatchNextPrograms.COLUMN_POSTER_ART_URI, safePoster);
                 long existingId = findExistingId(resolver, id);
                 if (existingId > 0) {
-                    resolver.update(TvContractCompat.buildWatchNextProgramUri(existingId), values, null, null);
+                    resolver.update(TvContract.buildWatchNextProgramUri(existingId), values, null, null);
                 } else {
-                    resolver.insert(TvContractCompat.WatchNextPrograms.CONTENT_URI, values);
+                    resolver.insert(WatchNextPrograms.CONTENT_URI, values);
                 }
             } catch (Throwable ignored) {
                 // Non-TV devices or launchers without TvProvider support simply ignore Watch Next.
@@ -111,11 +106,12 @@ final class WatchNextPublisher {
         final Context app = context.getApplicationContext();
         final String id = providerId(pageUrl);
         EXEC.execute(() -> {
+            if (Build.VERSION.SDK_INT < 26) return;
             try {
                 ContentResolver resolver = app.getContentResolver();
                 long existingId = findExistingId(resolver, id);
                 if (existingId > 0) {
-                    resolver.delete(TvContractCompat.buildWatchNextProgramUri(existingId), null, null);
+                    resolver.delete(TvContract.buildWatchNextProgramUri(existingId), null, null);
                 }
             } catch (Throwable ignored) { }
         });
@@ -125,18 +121,20 @@ final class WatchNextPublisher {
         if (context == null || Build.VERSION.SDK_INT < 26) return;
         final Context app = context.getApplicationContext();
         EXEC.execute(() -> {
+            if (Build.VERSION.SDK_INT < 26) return;
             try {
-                app.getContentResolver().delete(TvContractCompat.WatchNextPrograms.CONTENT_URI, null, null);
+                app.getContentResolver().delete(WatchNextPrograms.CONTENT_URI, null, null);
             } catch (Throwable ignored) { }
         });
     }
 
+    @androidx.annotation.RequiresApi(26)
     private static long findExistingId(ContentResolver resolver, String providerId) {
         String[] projection = {
-                TvContractCompat.WatchNextPrograms._ID,
-                TvContractCompat.WatchNextPrograms.COLUMN_INTERNAL_PROVIDER_ID
+                WatchNextPrograms._ID,
+                WatchNextPrograms.COLUMN_INTERNAL_PROVIDER_ID
         };
-        try (Cursor cursor = resolver.query(TvContractCompat.WatchNextPrograms.CONTENT_URI,
+        try (Cursor cursor = resolver.query(WatchNextPrograms.CONTENT_URI,
                 projection, null, null, null)) {
             if (cursor == null) return -1L;
             while (cursor.moveToNext()) {

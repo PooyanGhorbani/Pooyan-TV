@@ -31,5 +31,4 @@
 -dontwarn org.jspecify.**
 
 # Android TV Watch Next & Media3 Session
--keep class androidx.tvprovider.media.tv.** { *; }
 -keep class androidx.media3.session.** { *; }
