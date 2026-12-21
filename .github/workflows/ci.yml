@@ -83,12 +83,14 @@ jobs:
         run: |
           set -euo pipefail
           ./gradlew --no-daemon --stacktrace assembleRelease
+          name=$(sed -n "s/.*versionName '\(.*\)'.*/\1/p" app/build.gradle | head -n1)
+          code=$(sed -n "s/.*versionCode \([0-9]*\).*/\1/p" app/build.gradle | head -n1)
           bt="$ANDROID_HOME/build-tools/35.0.0"
           apk=app/build/outputs/apk/release/app-release-unsigned.apk
           "$bt/aapt" dump badging "$apk" > stable.txt
-          grep -F "package: name='com.pooyan.namakadetv.tv' versionCode='64' versionName='0.9.9'" stable.txt
-          "$bt/zipalign" -P 16 -f 4 "$apk" dist/Pooyan-TV-v0.9.9-unsigned.apk
-          "$bt/zipalign" -P 16 -c 4 dist/Pooyan-TV-v0.9.9-unsigned.apk
+          grep -F "package: name='com.pooyan.namakadetv.tv' versionCode='$code' versionName='$name'" stable.txt
+          "$bt/zipalign" -P 16 -f 4 "$apk" "dist/Pooyan-TV-v$name-unsigned.apk"
+          "$bt/zipalign" -P 16 -c 4 "dist/Pooyan-TV-v$name-unsigned.apk"
           cp "$bt/lib/apksigner.jar" dist/
       - uses: actions/upload-artifact@v4
         with:

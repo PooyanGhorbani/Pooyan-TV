@@ -12,6 +12,10 @@ import java.util.Locale;
 public final class NetworkAddressPolicy {
     private NetworkAddressPolicy() {}
 
+    // Malformed numeric literals must not fall through to DNS as ordinary names.
+    private static final java.util.regex.Pattern NUMERIC_HOST = java.util.regex.Pattern.compile(
+            "(?:[+-]?(?:0x[+-]?[0-9a-f]+|[0-9]+)\\\\.)*[+-]?(?:0x[+-]?[0-9a-f]+|[0-9]+)");
+
     private static final String[] BLOCKED_SUFFIXES = {
         ".localhost", ".local", ".internal", ".lan", ".home", ".corp", ".intranet", ".private",
         ".localdomain", ".home.arpa", ".in-addr.arpa", ".ip6.arpa"
@@ -30,6 +34,7 @@ public final class NetworkAddressPolicy {
         }
         byte[] v4 = parseIpv4Loose(h);
         if (v4 != null) return isPublic(v4);
+        if (NUMERIC_HOST.matcher(h).matches()) return false;
         if (h.indexOf('.') < 0) return false;            // single-label names resolve inside private networks
         if (h.equals("localhost")) return false;
         for (String suffix : BLOCKED_SUFFIXES) if (h.endsWith(suffix)) return false;
