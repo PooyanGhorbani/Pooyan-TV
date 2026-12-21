@@ -9,7 +9,9 @@ import android.os.Handler;
 import android.os.Looper;
 import android.view.Gravity;
 import android.view.KeyEvent;
+import android.view.MotionEvent;
 import android.view.View;
+import android.view.ViewConfiguration;
 import android.view.WindowManager;
 import android.widget.EditText;
 import android.widget.FrameLayout;
@@ -93,7 +95,25 @@ public final class PlayerActivity extends Activity {
     private MediaSession mediaSession;
     private UnifiedRepository nextRepository;private CatalogImages nextImages;private AlertDialog nextDialog,advancedDialog,resumeDialog,activeDialog;
     private UltimateSkipStore skipStore;
-    private AlertDialog trackDialog(AlertDialog dialog){if(activeDialog!=null&&activeDialog!=dialog)try{activeDialog.dismiss();}catch(Exception ignored){}activeDialog=dialog;return dialog;}
+    private AlertDialog watchDialog(AlertDialog dialog){
+        if(dialog==null)return null;
+        handler.removeCallbacks(hideControls);
+        dialog.setOnDismissListener(d->{
+            if(!stopping&&!isFinishing()&&!isDestroyed()&&areControlsVisible())scheduleAutoHide();
+        });
+        return dialog;
+    }
+    private AlertDialog trackDialog(AlertDialog dialog){
+        if(activeDialog!=null&&activeDialog!=dialog)try{activeDialog.dismiss();}catch(Exception ignored){}
+        activeDialog=watchDialog(dialog);
+        return activeDialog;
+    }
+    private boolean isAnyDialogShowing(){
+        return (resumeDialog!=null&&resumeDialog.isShowing())
+                ||(advancedDialog!=null&&advancedDialog.isShowing())
+                ||(activeDialog!=null&&activeDialog.isShowing())
+                ||(nextDialog!=null&&nextDialog.isShowing());
+    }
     private EpisodeOrder.Countdown nextCountdown;
     private final Runnable nextTicker=new Runnable(){public void run(){if(stopping||nextDialog==null||!nextDialog.isShowing()||nextCountdown==null)return;boolean advance=player!=null&&EpisodeOrder.advancing(player.isPlaying(),player.getPlaybackState()==Player.STATE_ENDED,player.getPlayWhenReady());if(nextCountdown.tick(advance,!stopping)){playNextEpisode();return;}nextDialog.setTitle("قسمت بعد · "+nextCountdown.remaining()+" ثانیه"+(advance?"":" · مکث"));handler.postDelayed(this,1000);}};
     private LibraryStore library;
@@ -105,7 +125,9 @@ public final class PlayerActivity extends Activity {
     private SeekBar seekBar;
     private TextView timelineText;
     private boolean scrubbing,resumePrompt;
+    private long scrubPosition=-1L;
     private int revealKey=-1;
+    private final PlayerOverlayTouchPolicy touchPolicy=new PlayerOverlayTouchPolicy();
     private final Runnable timelineTick=new Runnable(){public void run(){updateTimeline();smartTick();handler.postDelayed(this,500);}};
     private TextView titleView, stateView, playButton;
     private String streamUrl, pageUrl, name, userAgent, subtitleUrl, ultimateLastError="";
@@ -117,11 +139,30 @@ public final class PlayerActivity extends Activity {
 
     private final SeekDebouncer seekDebouncer = new SeekDebouncer();
     private final Runnable commitPendingSeek = this::flushPendingSeek;
-    private final Runnable hideControls = () -> {
-        if(player==null||!player.isPlaying()||scrubbing||seekDebouncer.isPending())return;
+    private boolean areControlsVisible(){
+        return timelinePanel!=null&&timelinePanel.getVisibility()==View.VISIBLE;
+    }
+    private boolean canAutoHideControls(){
+        return PlayerOverlayTouchPolicy.canAutoHide(
+                player!=null, player!=null&&player.isPlaying(), scrubbing,
+                seekDebouncer.isPending(), isAnyDialogShowing(), resumePrompt,
+                playerErrorShown, switching, touchPolicy.isTouchInOverlay());
+    }
+    private void scheduleAutoHide(){
+        handler.removeCallbacks(hideControls);
+        if(!stopping&&!isFinishing()&&areControlsVisible()&&canAutoHideControls()){
+            handler.postDelayed(hideControls,PlayerOverlayTouchPolicy.AUTO_HIDE_DELAY_MS);
+        }
+    }
+    private void hideControlsNow(){
+        handler.removeCallbacks(hideControls);
         if (timelinePanel != null) timelinePanel.setVisibility(View.GONE);
         if (topPanel != null) topPanel.setVisibility(View.GONE);
         if (playerView != null) { playerView.setFocusable(true); playerView.requestFocus(); }
+    }
+    private final Runnable hideControls = () -> {
+        if(!canAutoHideControls())return;
+        hideControlsNow();
     };
 
 
@@ -184,11 +225,11 @@ public final class PlayerActivity extends Activity {
         if(resumePrompt)resumePlayWhenReady=false;
         initLayout();
         if(currentCandidate==null)exhausted(SourceHealth.Failure.NETWORK);else initPlayer();
-        if(resumePrompt&&currentCandidate!=null)resumeDialog=new AlertDialog.Builder(this).setOnKeyListener(this::dialogMediaKey).setTitle("ادامهٔ تماشا")
+        if(resumePrompt&&currentCandidate!=null)resumeDialog=watchDialog(new AlertDialog.Builder(this).setOnKeyListener(this::dialogMediaKey).setTitle("ادامهٔ تماشا")
             .setMessage("ادامه از "+PlaybackResumePolicy.time(pendingPosition)+" یا تماشا از ابتدا؟")
             .setPositiveButton("ادامه",(d,w)->startChoice(false))
             .setNegativeButton("از ابتدا",(d,w)->startChoice(true))
-            .setOnCancelListener(d->finish()).show();
+            .setOnCancelListener(d->finish()).show());
     }
     private void startChoice(boolean restart){
         resumePrompt=false;resumePlayWhenReady=true;
@@ -208,6 +249,7 @@ public final class PlayerActivity extends Activity {
         root.setBackgroundColor(Color.BLACK);
         setContentView(root);
         playerView = new PlayerView(this);
+        playerView.setTag("player-surface");
         playerView.setUseController(false);
         playerView.setKeepScreenOn(true);
         playerView.setShutterBackgroundColor(Color.BLACK);
@@ -221,6 +263,7 @@ public final class PlayerActivity extends Activity {
         head.setPadding(dp(28), dp(18), dp(28), dp(12));
         head.setBackground(TvUi.bg(0xD9171310, 18, this));
         topPanel = head;
+        topPanel.setTag("player-top-panel");
         titleView = TvUi.text(this, name, 19, TvUi.TEXT, true);
         titleView.setSingleLine(true);
         titleView.setEllipsize(android.text.TextUtils.TruncateAt.END);
@@ -243,13 +286,13 @@ public final class PlayerActivity extends Activity {
         scroller.addView(controls);
         FrameLayout.LayoutParams barLp = new FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM);
         barLp.setMargins(dp(25), 0, dp(25), dp(25));
-        timelinePanel=new LinearLayout(this);timelinePanel.setOrientation(LinearLayout.VERTICAL);
+        timelinePanel=new LinearLayout(this);timelinePanel.setTag("player-timeline-panel");timelinePanel.setOrientation(LinearLayout.VERTICAL);
         timelinePanel.setLayoutDirection(View.LAYOUT_DIRECTION_LTR);
         timelinePanel.setPadding(dp(18),dp(12),dp(18),dp(10));
         timelinePanel.setBackground(new android.graphics.drawable.GradientDrawable(android.graphics.drawable.GradientDrawable.Orientation.TOP_BOTTOM,new int[]{0xAA0E0B09,0xF5171310}));
         timelineText=TvUi.text(this,"00:00 / --:--    باقی‌مانده: --:--",14,Color.WHITE,false);
         timelineText.setLayoutDirection(View.LAYOUT_DIRECTION_LTR);timelinePanel.addView(timelineText);
-        seekBar=new SeekBar(this);seekBar.setMax(10000);seekBar.setKeyProgressIncrement(100);
+        seekBar=new SeekBar(this);seekBar.setTag("player-seekbar");seekBar.setMax(10000);seekBar.setKeyProgressIncrement(100);
         seekBar.setProgressTintList(ColorStateList.valueOf(TvUi.ACCENT));seekBar.setThumbTintList(ColorStateList.valueOf(TvUi.ACCENT_LIGHT));
         seekBar.setProgressBackgroundTintList(ColorStateList.valueOf(TvUi.BORDER));
         seekBar.setContentDescription("زمان پخش؛ چپ و راست برای جابه‌جایی ده ثانیه");
@@ -261,9 +304,39 @@ public final class PlayerActivity extends Activity {
             return false;
         });
         seekBar.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener(){
-            public void onProgressChanged(SeekBar b,int value,boolean user){if(user&&player!=null&&canSeek()){player.seekTo((long)(player.getDuration()*(value/10000d)));updateTimeline();}}
-            public void onStartTrackingTouch(SeekBar b){scrubbing=true;handler.removeCallbacks(hideControls);}
-            public void onStopTrackingTouch(SeekBar b){scrubbing=false;saveProgress();revealControls();}
+            public void onProgressChanged(SeekBar b,int value,boolean user){
+                if(!user||player==null||!canSeek())return;
+                long target=(long)(player.getDuration()*(value/10000d));
+                if(scrubbing){
+                    scrubPosition=target;
+                    handler.removeCallbacks(hideControls);
+                    updateTimeline();
+                }else{
+                    recovery.seek(target);
+                    player.seekTo(target);
+                    updateTimeline();
+                    saveProgress();
+                    revealControls();
+                }
+            }
+            public void onStartTrackingTouch(SeekBar b){
+                scrubbing=true;
+                scrubPosition=-1L;
+                cancelPendingSeek();
+                handler.removeCallbacks(hideControls);
+            }
+            public void onStopTrackingTouch(SeekBar b){
+                long target=scrubPosition;
+                scrubbing=false;
+                scrubPosition=-1L;
+                if(target>=0L&&player!=null&&canSeek()){
+                    recovery.seek(target);
+                    player.seekTo(target);
+                }
+                updateTimeline();
+                saveProgress();
+                revealControls();
+            }
         });
         timelinePanel.addView(scroller);root.addView(timelinePanel,barLp);
 
@@ -294,10 +367,10 @@ public final class PlayerActivity extends Activity {
         String[] labels={"کیفیت تصویر","صدا","زیرنویس","انتخاب منبع","بیشتر…"};
         Runnable[] actions={()->chooseTrack(C.TRACK_TYPE_VIDEO),()->chooseTrack(C.TRACK_TYPE_AUDIO),
             this::cleanSubtitleMenu,this::ultimateChoosePlayerSource,this::cleanAdvancedPlayback};
-        advancedDialog=new AlertDialog.Builder(this).setOnKeyListener(this::dialogMediaKey)
+        advancedDialog=watchDialog(new AlertDialog.Builder(this).setOnKeyListener(this::dialogMediaKey)
             .setTitle("تنظیمات پخش").setItems(labels,(dialog,which)->{
                 actions[which].run();revealControls();
-            }).setNegativeButton("بستن",null).create();
+            }).setNegativeButton("بستن",null).create());
         advancedDialog.show();
     }
     private void cleanSubtitleMenu(){
@@ -426,6 +499,8 @@ public final class PlayerActivity extends Activity {
                 handler.removeCallbacks(stablePlayback);
                 if(playing&&!stopping)handler.postDelayed(stablePlayback,PlaybackRecovery.STABLE_MS);
                 if (playButton != null) playButton.setText(playing ? "Ⅱ مکث" : "▶ پخش");
+                if(playing){if(areControlsVisible())scheduleAutoHide();}
+                else handler.removeCallbacks(hideControls);
             }
             @Override public void onPlayerError(PlaybackException error) {
                 handleFailure(error);
@@ -463,8 +538,8 @@ public final class PlayerActivity extends Activity {
     private boolean canSeek(){return player!=null&&PlaybackResumePolicy.canSeek(player.getDuration(),player.isCurrentMediaItemLive(),player.isCurrentMediaItemSeekable());}
     private void updateTimeline(){
         if(player==null||seekBar==null)return;
-        long position=seekDebouncer.isPending()?seekDebouncer.target():playbackPosition(),duration=player.getDuration();
-        if (player.getPlaybackState()==Player.STATE_READY && !recovery.pending() && !seekDebouncer.isPending()) pendingPosition=position;
+        long position=scrubbing&&scrubPosition>=0L?scrubPosition:seekDebouncer.isPending()?seekDebouncer.target():playbackPosition(),duration=player.getDuration();
+        if (player.getPlaybackState()==Player.STATE_READY && !recovery.pending() && !seekDebouncer.isPending() && !scrubbing) pendingPosition=position;
         boolean finite=duration>0&&duration!=C.TIME_UNSET&&!player.isCurrentMediaItemLive();
         timelineText.setText(PlaybackResumePolicy.time(position)+" / "+(finite?PlaybackResumePolicy.time(duration):player.isCurrentMediaItemLive()?"زنده":"--:--")+"    باقی‌مانده: "+(finite?PlaybackResumePolicy.time(Math.max(0,duration-position)):"--:--")+ultimateBufferText(position));
         boolean enabled=!switching&&canSeek();
@@ -678,13 +753,76 @@ public final class PlayerActivity extends Activity {
                 }).show());
     }
     private void revealControls() {
-        if (controls == null) return;
-        boolean hidden=!timelinePanel.isShown();
+        if (controls == null || timelinePanel == null) return;
+        boolean hidden=!areControlsVisible();
         timelinePanel.setVisibility(View.VISIBLE);
         if(hidden&&playButton!=null)playButton.requestFocus();
         if (topPanel != null) topPanel.setVisibility(View.VISIBLE);
-        handler.removeCallbacks(hideControls);
-        handler.postDelayed(hideControls, 9000);
+        scheduleAutoHide();
+    }
+    private static boolean isPointInView(View view, float x, float y) {
+        if (view == null || view.getVisibility() != View.VISIBLE || view.getWidth() <= 0 || view.getHeight() <= 0) {
+            return false;
+        }
+        int[] loc = new int[2];
+        view.getLocationInWindow(loc);
+        return PlayerOverlayTouchPolicy.pointInRect(x, y, loc[0], loc[1], loc[0] + view.getWidth(), loc[1] + view.getHeight());
+    }
+    private boolean isTouchInsideOverlay(float x, float y) {
+        return isPointInView(topPanel, x, y) || isPointInView(timelinePanel, x, y);
+    }
+    private void applyTouchAction(PlayerOverlayTouchPolicy.Action action) {
+        if (action == PlayerOverlayTouchPolicy.Action.REVEAL_AND_SCHEDULE) {
+            revealControls();
+        } else if (action == PlayerOverlayTouchPolicy.Action.HIDE_NOW) {
+            hideControlsNow();
+        } else if (action == PlayerOverlayTouchPolicy.Action.PAUSE_AUTO_HIDE) {
+            handler.removeCallbacks(hideControls);
+        } else if (action == PlayerOverlayTouchPolicy.Action.RESET_AUTO_HIDE) {
+            scheduleAutoHide();
+        }
+    }
+    @Override public void onWindowFocusChanged(boolean hasFocus) {
+        super.onWindowFocusChanged(hasFocus);
+        if (hasFocus) immersive();
+    }
+    @Override public boolean dispatchTouchEvent(MotionEvent ev) {
+        if (ev != null && root != null && !stopping && !isFinishing()) {
+            int action = ev.getActionMasked();
+            boolean controlsVisible = areControlsVisible();
+            float touchSlop = ViewConfiguration.get(this).getScaledTouchSlop();
+            if (action == MotionEvent.ACTION_DOWN) {
+                boolean inOverlay = controlsVisible && isTouchInsideOverlay(ev.getX(), ev.getY());
+                applyTouchAction(touchPolicy.onDown(
+                        ev.getPointerId(0), ev.getX(), ev.getY(), ev.getEventTime(), controlsVisible, inOverlay));
+            } else if (action == MotionEvent.ACTION_POINTER_DOWN) {
+                touchPolicy.onPointerDown();
+            } else if (action == MotionEvent.ACTION_MOVE) {
+                int idx = ev.findPointerIndex(touchPolicy.activePointerId());
+                if (idx >= 0) touchPolicy.onMove(ev.getPointerId(idx), ev.getX(idx), ev.getY(idx), touchSlop);
+            }
+            boolean handled = super.dispatchTouchEvent(ev);
+            if (action == MotionEvent.ACTION_DOWN && !handled && !touchPolicy.isTouchInOverlay()) {
+                return true;
+            }
+            if (action == MotionEvent.ACTION_UP) {
+                int idx = ev.getActionIndex();
+                PlayerOverlayTouchPolicy.Action result = touchPolicy.onUp(
+                        ev.getPointerId(idx), ev.getX(idx), ev.getY(idx), ev.getEventTime(), touchSlop,
+                        areControlsVisible(), canAutoHideControls());
+                if (result != PlayerOverlayTouchPolicy.Action.NONE) {
+                    applyTouchAction(result);
+                    if (result == PlayerOverlayTouchPolicy.Action.REVEAL_AND_SCHEDULE
+                            || result == PlayerOverlayTouchPolicy.Action.HIDE_NOW) {
+                        return true;
+                    }
+                }
+            } else if (action == MotionEvent.ACTION_CANCEL) {
+                applyTouchAction(touchPolicy.onCancel());
+            }
+            return handled;
+        }
+        return super.dispatchTouchEvent(ev);
     }
     private void toast(String text) { Toast.makeText(this, text, Toast.LENGTH_SHORT).show(); }
     private void saveProgress() {
@@ -722,8 +860,8 @@ public final class PlayerActivity extends Activity {
             if(key==KeyEvent.KEYCODE_MEDIA_STOP){nextOffered=true;cancelNext();if(player!=null)player.pause();saveProgress();finish();return true;}
             if(key==KeyEvent.KEYCODE_BACK){
                 if(e.getRepeatCount()>0)return true;
-                if(RemoteInputPolicy.backHides(timelinePanel!=null&&timelinePanel.isShown(),player!=null&&player.isPlaying())){
-                    handler.removeCallbacks(hideControls);hideControls.run();return true;
+                if(RemoteInputPolicy.backHides(areControlsVisible(),player!=null&&player.isPlaying())){
+                    hideControlsNow();return true;
                 }
                 finish();return true;
             }
@@ -746,13 +884,12 @@ public final class PlayerActivity extends Activity {
                 if (controls != null && controls.getChildCount() > 1) controls.getChildAt(1).requestFocus();
                 return true;
             }
-            if (controls != null && controls.isShown() &&
+            if (controls != null && areControlsVisible() &&
                     (key == KeyEvent.KEYCODE_DPAD_LEFT || key == KeyEvent.KEYCODE_DPAD_RIGHT ||
                      key == KeyEvent.KEYCODE_DPAD_UP || key == KeyEvent.KEYCODE_DPAD_DOWN)) {
-                handler.removeCallbacks(hideControls);
-                handler.postDelayed(hideControls, 9000);
+                scheduleAutoHide();
             }
-            if (controls != null && !controls.isShown()) {
+            if (controls != null && !areControlsVisible()) {
                 if (key == KeyEvent.KEYCODE_DPAD_LEFT || key == KeyEvent.KEYCODE_DPAD_RIGHT) {
                     queueSeek(key == KeyEvent.KEYCODE_DPAD_LEFT ? -10000 : 10000);
                     revealControls();if(seekBar!=null&&seekBar.isEnabled())seekBar.requestFocus();return true;
@@ -780,6 +917,8 @@ public final class PlayerActivity extends Activity {
         if(nextDialog!=null){nextDialog.dismiss();nextDialog=null;}
     }
     @Override protected void onStop() {
+        touchPolicy.reset();
+        scrubbing=false;scrubPosition=-1L;
         flushPendingSeek();
         smartSession.resetClock();stopping=true;playbackGeneration++;switching=false;nextLoading=false;cancelNext();handler.removeCallbacks(cueTicker);cueQueue.clear();
         handler.removeCallbacks(progressSaver);
@@ -1169,12 +1308,12 @@ public final class PlayerActivity extends Activity {
                 dialog.setNeutralButton("انتخاب منبع دیگر",(d,w)->{
                     String[] labels=new String[choices.size()];
                     for(int i=0;i<choices.size();i++)labels[i]=UltimateSourceChoice.quality(choices.get(i).height);
-                    new AlertDialog.Builder(this).setTitle("انتخاب منبع دیگر").setItems(labels,(sub,i)->{
+                    trackDialog(new AlertDialog.Builder(this).setTitle("انتخاب منبع دیگر").setItems(labels,(sub,i)->{
                         playerErrorShown=false;
                         resumePlayWhenReady=wasPlaying;
                         if(player!=null)player.setPlayWhenReady(wasPlaying);
                         automaticQuality=false;switchQualitySource(choices.get(i));
-                    }).setOnCancelListener(sub->finish()).show();
+                    }).setOnCancelListener(sub->finish()).show());
                 });
             }
         }
@@ -1191,7 +1330,7 @@ public final class PlayerActivity extends Activity {
         LinearLayout content=new LinearLayout(this);content.setOrientation(LinearLayout.VERTICAL);content.setPadding(dp(20),dp(10),dp(20),dp(10));
         android.widget.ImageView poster=new android.widget.ImageView(this);poster.setScaleType(android.widget.ImageView.ScaleType.CENTER_CROP);content.addView(poster,new LinearLayout.LayoutParams(dp(210),dp(118)));if(ImageUrlPolicy.allowed(nextEpisode.poster))nextImages.load(poster,nextEpisode.poster);
         content.addView(TvUi.text(this,nextEpisode.name,20,Color.WHITE,true));
-        nextDialog=new AlertDialog.Builder(this).setOnKeyListener(this::dialogMediaKey).setTitle("قسمت بعد").setView(content).setPositiveButton("پخش بعدی",(d,w)->playNextEpisode()).setNegativeButton("لغو",(d,w)->cancelNext()).setOnCancelListener(d->cancelNext()).create();nextDialog.show();
+        nextDialog=watchDialog(new AlertDialog.Builder(this).setOnKeyListener(this::dialogMediaKey).setTitle("قسمت بعد").setView(content).setPositiveButton("پخش بعدی",(d,w)->playNextEpisode()).setNegativeButton("لغو",(d,w)->cancelNext()).setOnCancelListener(d->cancelNext()).create());nextDialog.show();
         if(!manual&&profilePrefs.getBoolean("autoplay",true)){nextCountdown=new EpisodeOrder.Countdown(profilePrefs.getInt("countdown",10));handler.postDelayed(nextTicker,1000);}
     }
     private void cancelNext(){if(nextCountdown!=null)nextCountdown.cancel();handler.removeCallbacks(nextTicker);if(nextDialog!=null){nextDialog.dismiss();nextDialog=null;}nextCountdown=null;}

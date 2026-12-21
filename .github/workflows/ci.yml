@@ -57,10 +57,10 @@ jobs:
       - name: JVM unit tests (incl. Robolectric D-pad / focus tests)
         env:
           POOYAN_LIVE_CHECK: "1"
-          POOYAN_PLAYER_CHECK: ${{ github.ref == 'refs/heads/fix/pooyan-tv-0.9.10-gold' && github.event_name == 'push' && '1' || '0' }}
+          POOYAN_PLAYER_CHECK: ${{ github.ref == 'refs/heads/fix/pooyan-tv-0.9.11-touch' && github.event_name == 'push' && '1' || '0' }}
         run: ./gradlew --no-daemon --stacktrace testDebugUnitTest
       - name: Show public playback diagnostic without media URLs
-        if: github.ref == 'refs/heads/fix/pooyan-tv-0.9.10-gold' && github.event_name == 'push'
+        if: github.ref == 'refs/heads/fix/pooyan-tv-0.9.11-touch' && github.event_name == 'push'
         run: grep -E '(episode |movie |catalog )' app/build/test-results/testDebugUnitTest/*LivePlayerShapeTest.xml || true
       - name: Android lint
         run: ./gradlew --no-daemon --stacktrace lintDebug
@@ -113,7 +113,7 @@ jobs:
 
   emulator-dpad:
     name: Android TV emulator
-    if: ${{ (github.event_name == 'workflow_dispatch' && inputs.run_emulator) || (github.event_name == 'push' && github.ref == 'refs/heads/fix/pooyan-tv-0.9.10-gold') }}
+    if: ${{ (github.event_name == 'workflow_dispatch' && inputs.run_emulator) || (github.event_name == 'push' && github.ref == 'refs/heads/fix/pooyan-tv-0.9.11-touch') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 50
     steps:
