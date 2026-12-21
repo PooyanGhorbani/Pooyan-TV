@@ -251,7 +251,7 @@ public class RemoteNavigationTest {
         android.widget.TextView primary=decor.findViewWithTag("detail-primary");
         assertTrue(primary.getText().toString().contains("آزمایش پخش"));
         assertNull(decor.findViewWithTag("detail-playback-status"));
-        assertNotNull(decor.findViewWithTag("detail-manual"));
+        assertNotNull(decor.findViewWithTag("detail-more"));
         assertNull(org.robolectric.Shadows.shadowOf(activity).getNextStartedActivity());
         assertTrue(primary.performClick());
         Intent player=org.robolectric.Shadows.shadowOf(activity).getNextStartedActivity();

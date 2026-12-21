@@ -128,7 +128,7 @@ public final class ArchiveMoviesRepository {
             String identifier=obj.optString("identifier","");String name=title(obj);
             if(!id(identifier)||name.isEmpty()||!looksLikeFilm(name)||!declaredLicense(obj.optString("licenseurl", ""))||!seen.add(identifier))continue;
             FarsiPlexTitle film=new FarsiPlexTitle(ARCHIVE+"details/"+identifier,"movie",name);
-            film.year=year(obj);film.description=text(obj.optString("description",""),1200);
+            film.year=year(obj);film.description=obj.isNull("description")?"":text(obj.optString("description",""),1200);
             film.poster=ARCHIVE+"services/img/"+identifier;
             out.add(film);
         }
@@ -141,7 +141,7 @@ public final class ArchiveMoviesRepository {
         try{
             c=(HttpURLConnection)new URL(url).openConnection();
             c.setConnectTimeout(6500);c.setReadTimeout(9000);c.setInstanceFollowRedirects(false);
-            c.setRequestProperty("User-Agent","PooyanTV/0.9.9 (Android TV; open-film metadata)");
+            c.setRequestProperty("User-Agent","PooyanTV/0.9.10 (Android TV; open-film metadata)");
             c.setRequestProperty("Accept","application/json");
             if(c.getResponseCode()!=200)throw new java.io.IOException("Archive API unavailable");
             String ct=c.getContentType();
@@ -229,7 +229,7 @@ public final class ArchiveMoviesRepository {
                 full.publicStream=playable.isEmpty()?"":playable.get(0).url;
                 if(full.name==null||full.name.isEmpty())full.name=title(metadata);
                 if(full.year.isEmpty())full.year=year(metadata);
-                if(full.description.isEmpty())full.description=text(metadata.optString("description",""),1200);
+                if(full.description.isEmpty()&&!metadata.isNull("description"))full.description=text(metadata.optString("description",""),1200);
                 if(full.publicStream.isEmpty())full.playbackError="این عنوان فایل مستقیم قابل‌پخش ندارد.";
             }catch(Exception ignored){
                 full.publicStream="";full.candidates.clear();full.playbackError="لینک قابل‌پخش از آرشیو دریافت نشد.";

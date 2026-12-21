@@ -1,5 +1,5 @@
 /**
- * Pooyan TV resolver (Cloudflare Worker) v0.9.9.
+ * Pooyan TV resolver (Cloudflare Worker) v0.9.10.
  *
  * It looks for a direct media URL that an AUTHORISED, configurable source publishes in explicit
  * HTML5 <video>/<source> markup on its public page. DeepSeek Search is only used to find
@@ -19,7 +19,7 @@ const MAX_HTML = 600_000;
 const MAX_BODY = 4096;
 const MIN_TOKEN = 24;
 const MAX_REDIRECTS = 2;
-const VERSION = '0.9.9';
+const VERSION = '0.9.10';
 
 // ---------------------------------------------------------------- small helpers
 function json(data, status = 200, extra = {}) {

@@ -139,4 +139,52 @@ public final class V099FinalOptimizationTest {
         assertSame(item, picked);
         assertNull(DiscoveryPolicy.surprise(Arrays.asList(null, null), null, null, 3));
     }
+
+    @Test public void updaterSelectHandlesNullBodyAndSeparatesChannels() throws Exception {
+        String sha = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
+        String base = "https://github.com/PooyanGhorbani/Pooyan-TV/releases/download/";
+        org.json.JSONArray releases = new org.json.JSONArray("["
+                + "{\"tag_name\":\"v0.10.0\",\"draft\":false,\"prerelease\":true,\"body\":null,\"assets\":["
+                + "{\"name\":\"Pooyan-TV-v0.10.0-preview.apk\",\"browser_download_url\":\"" + base + "v0.10.0/Pooyan-TV-v0.10.0-preview.apk\",\"digest\":\"sha256:" + sha + "\"},"
+                + "{\"name\":\"Pooyan-TV-v0.10.0-cinema.apk\",\"browser_download_url\":\"" + base + "v0.10.0/Pooyan-TV-v0.10.0-cinema.apk\",\"digest\":\"sha256:" + sha + "\"}"
+                + "]},"
+                + "{\"tag_name\":\"v0.10.1\",\"draft\":false,\"prerelease\":true,\"body\":\"Missing digest\",\"assets\":["
+                + "{\"name\":\"Pooyan-TV-v0.10.1-preview.apk\",\"browser_download_url\":\"" + base + "v0.10.1/Pooyan-TV-v0.10.1-preview.apk\",\"digest\":null}"
+                + "]}"
+                + "]");
+        UpdaterActivity.Release preview = UpdaterActivity.select(releases, "0.9.9", true, false);
+        assertNotNull(preview);
+        assertEquals("v0.10.0", preview.tag);
+        assertEquals("", preview.notes);
+        assertTrue(preview.name.endsWith("-preview.apk"));
+
+        UpdaterActivity.Release cinema = UpdaterActivity.select(releases, "0.9.9", true, true);
+        assertNotNull(cinema);
+        assertEquals("v0.10.0", cinema.tag);
+        assertTrue(cinema.name.endsWith("-cinema.apk"));
+
+        assertNull(UpdaterActivity.select(releases, "0.9.9", false, false));
+        assertNull(UpdaterActivity.select(null, "0.9.9", true, false));
+    }
+
+    @Test public void jsonNullMetadataFieldsNeverBecomeLiteralNull() throws Exception {
+        String manifest = "https://test.example.org/manifest.json";
+        JSONObject stremio = new JSONObject("{\"metas\":[{\"id\":\"tt1234567\",\"type\":\"movie\",\"name\":\"Demo\",\"description\":null,\"imdbRating\":null,\"rating\":\"7.5\",\"runtime\":null,\"country\":null,\"certification\":null}]}");
+        List<FarsiPlexTitle> items = StremioAddonRepository.metas(manifest, stremio, "movie", 10);
+        assertEquals(1, items.size());
+        assertEquals("", items.get(0).description);
+        assertEquals("7.5", items.get(0).rating);
+        assertEquals("", items.get(0).runtime);
+        assertEquals("", items.get(0).country);
+        assertEquals("", items.get(0).ageRating);
+
+        JSONObject archive = new JSONObject("{\"response\":{\"docs\":[{\"identifier\":\"film-1925\",\"title\":\"Open Film\",\"year\":\"1925\",\"description\":null,\"licenseurl\":\"https://creativecommons.org/publicdomain/mark/1.0/\"}]}}");
+        List<FarsiPlexTitle> open = ArchiveMoviesRepository.catalog(archive, 10);
+        assertEquals(1, open.size());
+        assertEquals("", open.get(0).description);
+
+        PublicTitleMetadata.Details ld = PublicTitleMetadata.from(Jsoup.parse(
+                "<html><script type='application/ld+json'>{\"@type\":\"Movie\",\"contentRating\":null}</script></html>"));
+        assertEquals("", ld.ageRating);
+    }
 }

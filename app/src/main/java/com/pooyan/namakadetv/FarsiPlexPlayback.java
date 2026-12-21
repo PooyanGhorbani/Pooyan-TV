@@ -23,7 +23,7 @@ import javax.net.ssl.SSLException;
 public final class FarsiPlexPlayback {
     private static final String SITE = FarsiPlexUrlPolicy.SITE;
     private static final String WATCH = SITE + "/play/";
-    static final String CLIENT = "PooyanTV/0.9.9 (Android TV; public catalog client)";
+    static final String CLIENT = "PooyanTV/0.9.10 (Android TV; public catalog client)";
 
     private FarsiPlexPlayback() {}
 

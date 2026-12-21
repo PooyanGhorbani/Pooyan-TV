@@ -5,7 +5,9 @@ import android.content.SharedPreferences;
 import org.json.JSONArray;
 import org.json.JSONObject;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 
 /** Local-only watch history and bookmarks (no account or remote sync). */
 public final class LibraryStore {
@@ -21,6 +23,14 @@ public final class LibraryStore {
         }
     }
 
+    private static final class CachedList {
+        final String raw;
+        final List<Entry> items;
+        CachedList(String raw, List<Entry> items) { this.raw = raw; this.items = items; }
+    }
+
+    private static final java.util.WeakHashMap<SharedPreferences, Map<String, CachedList>> CACHE =
+            new java.util.WeakHashMap<>();
     private final SharedPreferences preferences;
     public LibraryStore(Context c) {
         preferences = ProfileStore.data(c,"namakade_local_library");
@@ -28,25 +38,52 @@ public final class LibraryStore {
 
     LibraryStore(SharedPreferences preferences){this.preferences=preferences;}
 
-    private List<Entry> read(String key) {
-        List<Entry> out = new ArrayList<>();
-        try {
-            JSONArray data = new JSONArray(preferences.getString(key, "[]"));
-            for (int i = 0; i < data.length(); i++) {
-                JSONObject j = data.optJSONObject(i);
-                if (j == null) continue;
-                String url = j.optString("url", "");
-                if (!StreamDetector.isHttpsUrl(url)) continue;
-                out.add(new Entry(j.optString("title", "بدون عنوان"), url,
-                        j.optString("page", ""), Math.max(0, j.optLong("pos")),
-                        Math.max(0, j.optLong("duration")), j.optLong("updated"), j.optString("poster", "")));
+    private static List<Entry> copyOf(List<Entry> source) {
+        List<Entry> copy = new ArrayList<>(source.size());
+        for (Entry e : source) {
+            copy.add(new Entry(e.title, e.url, e.pageUrl, e.positionMs, e.durationMs, e.updatedAt, e.posterUrl));
+        }
+        return copy;
+    }
+
+    private Map<String, CachedList> bucket() {
+        synchronized (CACHE) {
+            Map<String, CachedList> map = CACHE.get(preferences);
+            if (map == null) {
+                map = new HashMap<>();
+                CACHE.put(preferences, map);
             }
-        } catch(Exception e){android.util.Log.w("LibraryStore","operation failed (ignored)",e);}
-        return out;
+            return map;
+        }
+    }
+
+    private List<Entry> read(String key) {
+        synchronized (preferences) {
+            String raw = preferences.getString(key, "[]");
+            Map<String, CachedList> map = bucket();
+            CachedList hit = map.get(key);
+            if (hit != null && raw.equals(hit.raw)) return copyOf(hit.items);
+            List<Entry> out = new ArrayList<>();
+            try {
+                JSONArray data = new JSONArray(raw);
+                for (int i = 0; i < data.length(); i++) {
+                    JSONObject j = data.optJSONObject(i);
+                    if (j == null) continue;
+                    String url = j.optString("url", "");
+                    if (!StreamDetector.isHttpsUrl(url)) continue;
+                    out.add(new Entry(j.optString("title", "بدون عنوان"), url,
+                            j.optString("page", ""), Math.max(0, j.optLong("pos")),
+                            Math.max(0, j.optLong("duration")), j.optLong("updated"), j.optString("poster", "")));
+                }
+            } catch(Exception e){android.util.Log.w("LibraryStore","operation failed (ignored)",e);}
+            map.put(key, new CachedList(raw, out));
+            return copyOf(out);
+        }
     }
 
     private void write(String key, List<Entry> entries, int limit) {
         JSONArray data = new JSONArray();
+        List<Entry> normalized = new ArrayList<>(Math.min(entries.size(), limit));
         for (int i = 0; i < Math.min(entries.size(), limit); i++) {
             Entry e = entries.get(i);
             JSONObject j = new JSONObject();
@@ -59,13 +96,21 @@ public final class LibraryStore {
                     savedPage = FarsiPlexUrlPolicy.normalize(FarsiPlexUrlPolicy.SITE, savedPage);
                     savedUrl = savedPage;
                 }
+                String savedPoster = e.posterUrl == null ? "" : e.posterUrl;
                 j.put("title", e.title); j.put("url", savedUrl); j.put("page", savedPage);
-                j.put("pos", e.positionMs); j.put("poster", e.posterUrl == null ? "" : e.posterUrl); j.put("duration", e.durationMs);
+                j.put("pos", e.positionMs); j.put("poster", savedPoster); j.put("duration", e.durationMs);
                 j.put("updated", e.updatedAt);
                 data.put(j);
+                if (StreamDetector.isHttpsUrl(savedUrl)) {
+                    normalized.add(new Entry(e.title == null ? "بدون عنوان" : e.title, savedUrl,
+                            savedPage == null ? "" : savedPage, Math.max(0, e.positionMs),
+                            Math.max(0, e.durationMs), e.updatedAt, savedPoster));
+                }
             } catch(Exception failure){android.util.Log.w("LibraryStore","operation failed (ignored)",failure);}
         }
-        preferences.edit().putString(key, data.toString()).apply();
+        String serialized = data.toString();
+        preferences.edit().putString(key, serialized).apply();
+        bucket().put(key, new CachedList(serialized, normalized));
     }
 
     private void upsert(String key, Entry e, int limit) {synchronized(preferences){
@@ -142,7 +187,7 @@ public final class LibraryStore {
         preferences.edit().putBoolean(forgottenKey(page,stream),true).apply();
         for(String key:new String[]{"watched","completed","resume"}){List<Entry> list=read(key);list.removeIf(e->PlaybackResumePolicy.identity(e.url,e.pageUrl).equals(id));write(key,list,200);}
     }}
-    public void clearHistory(){synchronized(preferences){preferences.edit().remove("watched").remove("completed").remove("resume").apply();}}
+    public void clearHistory(){synchronized(preferences){preferences.edit().remove("watched").remove("completed").remove("resume").apply();Map<String,CachedList> m=bucket();m.remove("watched");m.remove("completed");m.remove("resume");}}
     public boolean isComplete(long position,long duration){return PlaybackResumePolicy.completed(position,duration,preferences.getInt("completion",97));}
     private String forgottenKey(String page,String stream){return "forgotten_"+UltimateIdentity.sha256(PlaybackResumePolicy.identity(stream,page)).substring(0,24);}
     public boolean forgotten(String page,String stream){return preferences.getBoolean(forgottenKey(page,stream),false);}
@@ -150,5 +195,6 @@ public final class LibraryStore {
     public void completion(int percent){preferences.edit().putInt("completion",Math.max(90,Math.min(99,percent))).apply();}
     public void clear() {synchronized(preferences){
         preferences.edit().clear().apply();
+        bucket().clear();
     }}
 }

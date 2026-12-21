@@ -1,0 +1,188 @@
+name: Pooyan TV OTA Release (Signed GitHub Release)
+
+on:
+  workflow_dispatch:
+    inputs:
+      channel:
+        description: 'Release channel (preview = .dev083catalog, cinema = .preview098cinema, stable = .tv)'
+        required: true
+        default: 'preview'
+        type: choice
+        options:
+          - preview
+          - cinema
+          - stable
+      publish_release:
+        description: 'Publish to GitHub Releases (leave unchecked for signed dry-run artifact only)'
+        required: true
+        default: false
+        type: boolean
+
+permissions:
+  contents: write
+
+concurrency:
+  group: ota-release-${{ inputs.channel }}
+  cancel-in-progress: false
+
+jobs:
+  verify-and-release:
+    name: Build, verify & publish ${{ inputs.channel }} OTA
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Resolver Worker unit tests
+        run: node --test resolver-worker/resolver.test.mjs
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: platform-tools
+      - name: Install Android SDK 35 & Build Tools 35.0.0
+        run: |
+          yes | sdkmanager --licenses > /dev/null || true
+          sdkmanager 'platforms;android-35' 'build-tools;35.0.0'
+      - uses: gradle/actions/setup-gradle@v4
+
+      - name: Run unit tests and Android lint
+        run: ./gradlew --no-daemon --stacktrace testDebugUnitTest lintDebug
+
+      - name: Prepare signing keystore (fail-closed)
+        id: sign
+        shell: bash
+        env:
+          CHANNEL: ${{ inputs.channel }}
+          PREVIEW_B64: ${{ secrets.POOYAN_PREVIEW_KEYSTORE_BASE64 }}
+          PREVIEW_PASS: ${{ secrets.POOYAN_PREVIEW_KEYSTORE_PASSWORD }}
+          PREVIEW_ALIAS: ${{ secrets.POOYAN_PREVIEW_KEY_ALIAS }}
+          PREVIEW_KEY_PASS: ${{ secrets.POOYAN_PREVIEW_KEY_PASSWORD }}
+          STABLE_B64: ${{ secrets.POOYAN_KEYSTORE_BASE64 }}
+          STABLE_PASS: ${{ secrets.POOYAN_KEYSTORE_PASSWORD }}
+          STABLE_ALIAS: ${{ secrets.POOYAN_KEY_ALIAS }}
+          STABLE_KEY_PASS: ${{ secrets.POOYAN_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          if [ "$CHANNEL" = "stable" ]; then
+            test -n "$STABLE_B64" || { echo "::error::POOYAN_KEYSTORE_BASE64 secret is required for stable OTA releases."; exit 1; }
+            test -n "$STABLE_PASS" && test -n "$STABLE_ALIAS" && test -n "$STABLE_KEY_PASS"
+            printf '%s' "$STABLE_B64" | base64 --decode > "$RUNNER_TEMP/pooyan-stable.jks"
+            echo "POOYAN_SIGNING_STORE_FILE=$RUNNER_TEMP/pooyan-stable.jks" >> "$GITHUB_ENV"
+            echo "gradle_task=assembleRelease" >> "$GITHUB_OUTPUT"
+            echo "apk_path=app/build/outputs/apk/release/app-release.apk" >> "$GITHUB_OUTPUT"
+            echo "package_id=com.pooyan.namakadetv.tv" >> "$GITHUB_OUTPUT"
+            echo "suffix=-premium-stable.apk" >> "$GITHUB_OUTPUT"
+            echo "prerelease=false" >> "$GITHUB_OUTPUT"
+          elif [ "$CHANNEL" = "cinema" ]; then
+            test -n "$PREVIEW_B64" || { echo "::error::POOYAN_PREVIEW_KEYSTORE_BASE64 secret is required for cinema OTA releases."; exit 1; }
+            test -n "$PREVIEW_PASS" && test -n "$PREVIEW_ALIAS" && test -n "$PREVIEW_KEY_PASS"
+            printf '%s' "$PREVIEW_B64" | base64 --decode > "$RUNNER_TEMP/pooyan-preview.jks"
+            echo "POOYAN_PREVIEW_SIGNING_STORE_FILE=$RUNNER_TEMP/pooyan-preview.jks" >> "$GITHUB_ENV"
+            echo "gradle_task=assemblePlaybackPreview" >> "$GITHUB_OUTPUT"
+            echo "apk_path=app/build/outputs/apk/playbackPreview/app-playbackPreview.apk" >> "$GITHUB_OUTPUT"
+            echo "package_id=com.pooyan.namakadetv.preview098cinema" >> "$GITHUB_OUTPUT"
+            echo "suffix=-cinema.apk" >> "$GITHUB_OUTPUT"
+            echo "prerelease=true" >> "$GITHUB_OUTPUT"
+          else
+            test -n "$PREVIEW_B64" || { echo "::error::POOYAN_PREVIEW_KEYSTORE_BASE64 secret is required for preview OTA releases."; exit 1; }
+            test -n "$PREVIEW_PASS" && test -n "$PREVIEW_ALIAS" && test -n "$PREVIEW_KEY_PASS"
+            printf '%s' "$PREVIEW_B64" | base64 --decode > "$RUNNER_TEMP/pooyan-preview.jks"
+            echo "POOYAN_PREVIEW_SIGNING_STORE_FILE=$RUNNER_TEMP/pooyan-preview.jks" >> "$GITHUB_ENV"
+            echo "gradle_task=assembleDebug" >> "$GITHUB_OUTPUT"
+            echo "apk_path=app/build/outputs/apk/debug/app-debug.apk" >> "$GITHUB_OUTPUT"
+            echo "package_id=com.pooyan.namakadetv.dev083catalog" >> "$GITHUB_OUTPUT"
+            echo "suffix=-preview.apk" >> "$GITHUB_OUTPUT"
+            echo "prerelease=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Build signed APK
+        env:
+          POOYAN_PREVIEW_KEYSTORE_PASSWORD: ${{ secrets.POOYAN_PREVIEW_KEYSTORE_PASSWORD }}
+          POOYAN_PREVIEW_KEY_ALIAS: ${{ secrets.POOYAN_PREVIEW_KEY_ALIAS }}
+          POOYAN_PREVIEW_KEY_PASSWORD: ${{ secrets.POOYAN_PREVIEW_KEY_PASSWORD }}
+          POOYAN_KEYSTORE_PASSWORD: ${{ secrets.POOYAN_KEYSTORE_PASSWORD }}
+          POOYAN_KEY_ALIAS: ${{ secrets.POOYAN_KEY_ALIAS }}
+          POOYAN_KEY_PASSWORD: ${{ secrets.POOYAN_KEY_PASSWORD }}
+        run: ./gradlew --no-daemon --stacktrace ${{ steps.sign.outputs.gradle_task }}
+
+      - name: Verify APK identity, signing certificate, and checksums
+        id: pkg
+        shell: bash
+        env:
+          CHANNEL: ${{ inputs.channel }}
+          APK_PATH: ${{ steps.sign.outputs.apk_path }}
+          PACKAGE_ID: ${{ steps.sign.outputs.package_id }}
+          SUFFIX: ${{ steps.sign.outputs.suffix }}
+          EXPECTED_PREVIEW_CERT: ${{ vars.POOYAN_PREVIEW_CERT_SHA256 }}
+          EXPECTED_STABLE_CERT: ${{ vars.POOYAN_STABLE_CERT_SHA256 }}
+        run: |
+          set -euo pipefail
+          test -s "$APK_PATH"
+          ver=$(sed -n "s/.*versionName '\(.*\)'.*/\1/p" app/build.gradle | head -n1)
+          code=$(sed -n "s/.*versionCode \([0-9]*\).*/\1/p" app/build.gradle | head -n1)
+          tag="v$ver"
+          asset="Pooyan-TV-$tag$SUFFIX"
+          tools="$ANDROID_HOME/build-tools/35.0.0"
+
+          "$tools/aapt" dump badging "$APK_PATH" > badging.txt
+          head -n 1 badging.txt
+          grep -F "package: name='$PACKAGE_ID' versionCode='$code' versionName='$ver'" badging.txt
+
+          "$tools/apksigner" verify --verbose --print-certs "$APK_PATH"
+          actual_cert=$("$tools/apksigner" verify --print-certs "$APK_PATH" | sed -n 's/^Signer #1 certificate SHA-256 digest: //p' | head -n1 | tr '[:upper:]' '[:lower:]')
+          test -n "$actual_cert"
+
+          pinned=""
+          if [ "$CHANNEL" = "stable" ]; then pinned="$EXPECTED_STABLE_CERT"; else pinned="$EXPECTED_PREVIEW_CERT"; fi
+          if [ -n "$pinned" ]; then
+            expected_lower=$(printf '%s' "$pinned" | tr '[:upper:]' '[:lower:]' | tr -d '[:space:]:')
+            if [ "$actual_cert" != "$expected_lower" ]; then
+              echo "::error::Signing certificate mismatch! Expected $expected_lower but got $actual_cert"
+              exit 1
+            fi
+          fi
+
+          mkdir -p release-dist
+          cp "$APK_PATH" "release-dist/$asset"
+          printf '%s\n' "$actual_cert" > release-dist/SIGNING_CERT_SHA256.txt
+          (cd release-dist && sha256sum "$asset" > SHA256SUMS.txt && cat SHA256SUMS.txt)
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          echo "asset=$asset" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Pooyan-TV-${{ steps.pkg.outputs.tag }}-${{ inputs.channel }}-ota
+          path: release-dist/*
+          retention-days: 30
+          if-no-files-found: error
+
+      - name: Publish OTA asset to GitHub Releases
+        if: ${{ inputs.publish_release }}
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.pkg.outputs.tag }}
+          ASSET: ${{ steps.pkg.outputs.asset }}
+          PRERELEASE: ${{ steps.sign.outputs.prerelease }}
+        run: |
+          set -euo pipefail
+          cd release-dist
+          sha256sum -c SHA256SUMS.txt
+          if ! gh release view "$TAG" >/dev/null 2>&1; then
+            flags=(--target "$GITHUB_SHA" --title "Pooyan TV $TAG")
+            if [ "$PRERELEASE" = "true" ]; then flags+=(--prerelease); fi
+            if [ -f ../docs/V0910_TAZHIB_GOLD_FA.md ]; then
+              flags+=(--notes-file ../docs/V0910_TAZHIB_GOLD_FA.md)
+            elif [ -f ../docs/V099_FINAL_OPTIMIZATION_FA.md ]; then
+              flags+=(--notes-file ../docs/V099_FINAL_OPTIMIZATION_FA.md)
+            else
+              flags+=(--generate-notes)
+            fi
+            gh release create "$TAG" "${flags[@]}"
+          fi
+          gh release upload "$TAG" "$ASSET" SHA256SUMS.txt SIGNING_CERT_SHA256.txt --clobber

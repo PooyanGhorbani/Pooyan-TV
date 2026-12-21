@@ -167,23 +167,23 @@ public class TvPremiumInstrumentedTest {
     assertEquals("Movie details start with the compact icon rail",TvUi.dp(a,68),nav.getLayoutParams().width);
     TextView homeItem=(TextView)nav.findViewWithTag("nav:خانه");assertEquals("Collapsed rail hides the text but keeps the accessible label","خانه",String.valueOf(homeItem.getContentDescription()));assertEquals("Collapsed rail shows only the icon","",homeItem.getText().toString());assertNotNull("Collapsed rail keeps its vector icon",homeItem.getCompoundDrawablesRelative()[0]);
     assertEquals("Movie action is the initial focus", "detail-primary",a.getCurrentFocus().getTag());
-    for(String tag:new String[]{"detail-primary","detail-favorite","detail-back","detail-alternative"}){
+    for(String tag:new String[]{"detail-primary","detail-favorite","detail-more"}){
      View action=root.findViewWithTag(tag);assertNotNull("Action is present: "+tag,action);assertTrue("Action has measured width: "+tag,action.getWidth()>0);
      android.graphics.Rect visible=new android.graphics.Rect();assertTrue("Action is visible: "+tag,action.getGlobalVisibleRect(visible));
      assertEquals("Action is not clipped horizontally: "+tag,action.getWidth(),visible.width());
     }
-    View back=root.findViewWithTag("detail-back");assertTrue(back.requestFocus());
+    View fav=root.findViewWithTag("detail-favorite");assertTrue(fav.requestFocus());
    });
    key(KeyEvent.KEYCODE_DPAD_RIGHT);
    scenario.onActivity(a->{
-    assertEquals("Remote RIGHT advances from Back to the adjacent alternative action","detail-alternative",a.getCurrentFocus().getTag());
+    assertEquals("Remote RIGHT advances from My List to More","detail-more",a.getCurrentFocus().getTag());
    });
    key(KeyEvent.KEYCODE_DPAD_RIGHT);
    scenario.onActivity(a->{
     LinearLayout nav=(LinearLayout)field(a,"navigationBar");FrameLayout root=(FrameLayout)field(a,"root");
     assertTrue("Remote RIGHT at the detail boundary enters the side menu",isInside(a.getCurrentFocus(),nav));
     assertEquals("Focused rail expands to show labels",TvUi.dp(a,176),nav.getLayoutParams().width);
-    for(String tag:new String[]{"detail-primary","detail-favorite","detail-back","detail-alternative"}){
+    for(String tag:new String[]{"detail-primary","detail-favorite","detail-more"}){
      View action=root.findViewWithTag(tag);android.graphics.Rect visible=new android.graphics.Rect();
      assertNotNull(action);assertTrue("Expanded-menu action stays visible: "+tag,action.getGlobalVisibleRect(visible));
      assertEquals("Expanded menu does not cover action: "+tag,action.getWidth(),visible.width());
@@ -408,9 +408,9 @@ public class TvPremiumInstrumentedTest {
    capturePreview("ultimate-home-live.png");
    final FarsiPlexTitle moviePage=movie[0]!=null?movie[0]:new FarsiPlexTitle("","movie","");
    scenario.onActivity(a->{if(movie[0]!=null)invoke(a,"detail",new Class[]{FarsiPlexTitle.class},moviePage);else invoke(a,"showDetail",new Class[]{FarsiPlexTitle.class,boolean.class},moviePage,true);});Thread.sleep(5000);capturePreview("ultimate-movie-details.png");
-   scenario.onActivity(a->{FrameLayout root=(FrameLayout)field(a,"root");LinearLayout nav=(LinearLayout)field(a,"navigationBar");assertEquals(TvUi.dp(a,68),nav.getLayoutParams().width);View edge=root.findViewWithTag("detail-alternative");if(edge==null)edge=root.findViewWithTag("detail-back");assertNotNull(edge);assertTrue("Right-edge action can receive D-pad focus",edge.requestFocus());});
+   scenario.onActivity(a->{FrameLayout root=(FrameLayout)field(a,"root");LinearLayout nav=(LinearLayout)field(a,"navigationBar");assertEquals(TvUi.dp(a,68),nav.getLayoutParams().width);View edge=root.findViewWithTag("detail-more");assertNotNull(edge);assertTrue("Right-edge action can receive D-pad focus",edge.requestFocus());});
    key(KeyEvent.KEYCODE_DPAD_RIGHT);final boolean[] entered={false};
-   scenario.onActivity(a->{LinearLayout nav=(LinearLayout)field(a,"navigationBar");if(isInside(a.getCurrentFocus(),nav))entered[0]=true;else assertEquals("RIGHT first traverses to the adjacent action","detail-alternative",a.getCurrentFocus().getTag());});
+   scenario.onActivity(a->{LinearLayout nav=(LinearLayout)field(a,"navigationBar");if(isInside(a.getCurrentFocus(),nav))entered[0]=true;else assertEquals("RIGHT first traverses to the adjacent action","detail-more",a.getCurrentFocus().getTag());});
    if(!entered[0])key(KeyEvent.KEYCODE_DPAD_RIGHT);
    scenario.onActivity(a->{LinearLayout nav=(LinearLayout)field(a,"navigationBar");assertTrue("D-pad enters the side rail",isInside(a.getCurrentFocus(),nav));assertEquals(TvUi.dp(a,176),nav.getLayoutParams().width);assertTrue("Expanded navigation shows labels",((TextView)nav.findViewWithTag("nav:خانه")).getText().toString().contains("خانه"));});
    InstrumentationRegistry.getInstrumentation().waitForIdleSync();Thread.sleep(250);

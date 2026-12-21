@@ -8,27 +8,44 @@ import android.view.Gravity;
 import android.view.View;
 import android.widget.TextView;
 
+/** Visual-only Tazhib Gold design tokens and remote-first controls shared across the app. */
 public final class TvUi {
-    public static final int BG = 0xFF0B0D14;
-    public static final int BLUE = 0xFF5B8CFF;
-    public static final int TEXT = Color.WHITE;
-    public static final int MUTED = 0xFF9AA4BA;
-    /** Visual-only design tokens shared by Home, Details and Player. */
-    public static final int SURFACE = 0xFF141824;
-    public static final int SURFACE_RAISED = 0xFF1E2433;
-    public static final int ACCENT = 0xFF7C5CFF;
-    public static final int ACCENT_SOFT = 0xFF2A2250;
-    public static final int FOCUS_RING = 0xFFFFFFFF;
-    public static final int SCRIM = 0xCC0B0D14;
-    public static final int ACCENT_LIGHT = 0xFFB9A8FF;
-    public static final int BORDER = 0xFF2A3248;
-    public static final int AMBER = 0xFFFFC857;
-    public static final int SUCCESS = 0xFF7EE0B0;
-    public static final int DANGER = 0xFFFF6B7A;
+    public static final int BG = 0xFF0E0B09;
+    public static final int BLUE = 0xFFE0B04F;
+    public static final int TEXT = 0xFFF7F3EC;
+    public static final int MUTED = 0xFFAEA495;
+    public static final int SURFACE = 0xFF171310;
+    public static final int SURFACE_RAISED = 0xFF231D17;
+    public static final int ACCENT = 0xFFE0B04F;
+    public static final int ACCENT_SOFT = 0xFF2D2315;
+    public static final int ACCENT_LIGHT = 0xFFF5D58E;
+    public static final int FOCUS_RING = 0xFFF5D58E;
+    public static final int SCRIM = 0xCC0E0B09;
+    public static final int BORDER = 0xFF33291F;
+    public static final int BORDER_GOLD = 0x55E0B04F;
+    public static final int CRIMSON = 0xFF8C2F39;
+    public static final int AMBER = 0xFFE0B04F;
+    public static final int SUCCESS = 0xFF7AD9A3;
+    public static final int DANGER = 0xFFE86A6A;
     public static final int RADIUS_PILL = 100;
     public static final int RADIUS_CARD = 16;
     private TvUi() {}
     private static final java.util.Map<View,RemoteInputPolicy> selectStates=new java.util.WeakHashMap<>();
+    private static volatile Typeface fontRegular, fontBold;
+    private static volatile boolean fontsLoaded;
+
+    private static void ensureFonts(Context c) {
+        if (fontsLoaded || c == null) return;
+        fontsLoaded = true;
+        try {
+            Context app = c.getApplicationContext();
+            fontRegular = androidx.core.content.res.ResourcesCompat.getFont(app, R.font.pooyan_persian_regular);
+            fontBold = androidx.core.content.res.ResourcesCompat.getFont(app, R.font.pooyan_persian_bold);
+        } catch (Throwable ignored) {
+            fontRegular = null;
+            fontBold = null;
+        }
+    }
 
     /** Reduced-motion: honour the system "remove animations" switch (animator scale 0). */
     public static boolean reducedMotion(Context c) {
@@ -41,11 +58,11 @@ public final class TvUi {
     /** Scale used for focused items; 1 when reduced motion is on. */
     public static float focusScale(Context c, float scale) { return reducedMotion(c) ? 1f : scale; }
 
-    /** Focus ring colour that stays visible on the given fill: white on dark, accent on light. */
+    /** Focus ring colour that stays visible on the given fill: champagne gold on dark, warm white on gold/light. */
     public static int ringColorFor(int fill) {
         int r = Color.red(fill), g = Color.green(fill), b = Color.blue(fill);
         double luminance = (0.2126 * r + 0.7152 * g + 0.0722 * b) / 255d;
-        return luminance > 0.6 ? ACCENT : FOCUS_RING;
+        return luminance > 0.6 ? Color.WHITE : FOCUS_RING;
     }
 
     /** Rounded surface with an optional high-visibility focus ring (not colour change alone). */
@@ -53,6 +70,7 @@ public final class TvUi {
         GradientDrawable d = new GradientDrawable();
         d.setColor(fill); d.setCornerRadius(dp(c, radius));
         if (focused) d.setStroke(dp(c, 3), ringColorFor(fill));
+        else if (fill != ACCENT && fill != 0x00000000) d.setStroke(dp(c, 1), BORDER);
         return d;
     }
 
@@ -67,7 +85,10 @@ public final class TvUi {
     public static TextView text(Context c, String t, int size, int color, boolean bold) {
         TextView v = new TextView(c);
         v.setText(t); v.setTextSize(size); v.setTextColor(color);
-        if (bold) v.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
+        ensureFonts(c);
+        Typeface tf = bold ? fontBold : fontRegular;
+        if (tf != null) v.setTypeface(tf);
+        else if (bold) v.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
         v.setGravity(Gravity.CENTER_VERTICAL);
         return v;
     }
@@ -83,19 +104,20 @@ public final class TvUi {
     }
     public static void remoteClick(View view){view.setOnKeyListener((v,k,e)->activate(v,k,e));}
     public static TextView focusButton(Context c, String label, boolean primary, Runnable onClick) {
-        TextView v = text(c, label, 16, TEXT, true);
+        TextView v = text(c, label, 16, primary ? BG : TEXT, true);
         v.setGravity(Gravity.CENTER);
         int hp = dp(c, 20), vp = dp(c, 10);
         v.setPadding(hp, vp, hp, vp);
-        int normal = primary ? ACCENT : 0xB31E2433;
+        int normal = primary ? ACCENT : 0xCC1B1612;
         v.setBackground(ring(normal, RADIUS_PILL, false, c));
         v.setFocusable(true);
         v.setClickable(true);
         v.setOnClickListener(view -> onClick.run());
         remoteClick(v);
         v.setOnFocusChangeListener((view, focus) -> {
-            v.setBackground(ring(focus ? FOCUS_RING : normal, RADIUS_PILL, focus, c));
-            v.setTextColor(focus ? BG : TEXT);
+            int activeFill = primary ? ACCENT_LIGHT : TEXT;
+            v.setBackground(ring(focus ? activeFill : normal, RADIUS_PILL, focus, c));
+            v.setTextColor(focus || primary ? BG : TEXT);
             float scale = focusScale(c, focus ? 1.06f : 1f);
             v.setScaleX(scale);
             v.setScaleY(scale);

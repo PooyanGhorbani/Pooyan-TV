@@ -31,7 +31,7 @@ public final class PublicTitleMetadata {
         if(typeName.contains("Movie")||typeName.contains("TVSeries")||typeName.contains("TVEpisode")){
             String date=o.optString("datePublished",o.optString("releaseDate",""));
             if(date.matches("(?:19|20)[0-9]{2}(?:-.*)?"))result.year=date.substring(0,4);
-            result.ageRating=o.optString("contentRating","");
+            result.ageRating=o.isNull("contentRating")?"":o.optString("contentRating","");
             Object genre=o.opt("genre");
             if(genre instanceof JSONArray){JSONArray a=(JSONArray)genre;List<String> genres=new ArrayList<>();for(int i=0;i<Math.min(10,a.length());i++){String g=a.optString(i,"");if(!g.isEmpty())genres.add(g);}result.genre=String.join(", ",genres);}
             else if(genre instanceof String)result.genre=(String)genre;

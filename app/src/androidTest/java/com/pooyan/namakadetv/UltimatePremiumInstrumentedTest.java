@@ -18,12 +18,12 @@ public class UltimatePremiumInstrumentedTest {
             TextView t=find(g.getChildAt(i),text);if(t!=null)return t;
         }}return null;
     }
-    @Test public void homeHasRemoteFocusableSurpriseAndStableNavigation(){
+    @Test public void homeHasCleanHeroActionAndStableNavigation(){
         try(ActivityScenario<MainActivity> scenario=ActivityScenario.launch(MainActivity.class)){
             scenario.onActivity(a->{
-                TextView surprise=find(a.getWindow().getDecorView(),"امشب چی ببینم؟");
-                assertNotNull("Premium discovery control must exist",surprise);
-                assertTrue("Discovery button must be remote focusable",surprise.isFocusable());
+                View primary=a.getWindow().getDecorView().findViewWithTag("home-primary");
+                assertNotNull("Primary hero action must exist",primary);
+                assertTrue("Primary hero action must be remote focusable",primary.isFocusable());
                 assertNotNull("Home navigation must exist",find(a.getWindow().getDecorView(),"خانه"));
             });
         }

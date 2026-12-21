@@ -11,7 +11,9 @@ import java.util.concurrent.Executors;
 /** Signed, bounded data settings. Invalid or stale input cannot replace the last known good rules. */
 public final class SourceRules {
     private SourceRules(){}
-    private static final String CONFIG="https://raw.githubusercontent.com/PooyanGhorbani/Pooyan-TV/refs/heads/fix/pooyan-tv-0.9.8-cinema/config/source-rules-v2.json";
+    static final String PRIMARY_CONFIG="https://raw.githubusercontent.com/PooyanGhorbani/Pooyan-TV/refs/heads/main/config/source-rules-v2.json";
+    static final String FALLBACK_CONFIG="https://raw.githubusercontent.com/PooyanGhorbani/Pooyan-TV/refs/heads/fix/pooyan-tv-0.9.8-cinema/config/source-rules-v2.json";
+    static String[] endpoints(){return new String[]{PRIMARY_CONFIG,FALLBACK_CONFIG};}
     private static final ExecutorService EXEC=Executors.newSingleThreadExecutor(r->{Thread t=new Thread(r,"source-rules");t.setDaemon(true);return t;});
     private static final long PERIOD=24*60*60*1000L;
     private static volatile SignedSourceConfig active=SignedSourceConfig.DEFAULT;
@@ -41,19 +43,43 @@ public final class SourceRules {
     public static void refresh(Context context,Callback cb){
         Context app=context.getApplicationContext();
         EXEC.execute(()->{
-            String message="قواعد امضاشده تغییری نکرد.";HttpURLConnection c=null;
-            SharedPreferences p=prefs(app);
+            String message="قواعد امضاشده تغییری نکرد.";
+            SharedPreferences p=prefs(app);boolean checked=false;
             try{
-                c=(HttpURLConnection)new URL(CONFIG).openConnection();c.setConnectTimeout(8000);c.setReadTimeout(8000);c.setInstanceFollowRedirects(false);
-                c.setRequestProperty("Accept","application/json");
-                if(c.getResponseCode()!=200||c.getContentLength()>8192)throw new IllegalStateException("response");
-                ByteArrayOutputStream out=new ByteArrayOutputStream();
-                try(InputStream in=c.getInputStream()){byte[] b=new byte[1024];int n;while((n=in.read(b))!=-1){if(out.size()+n>8192)throw new IllegalStateException("size");out.write(b,0,n);}}
-                if(accept(app,out.toString("UTF-8")))message="قواعد امضاشدهٔ منابع به‌روز شد.";
+                String envelope=fetchSignedEnvelope();
+                if(accept(app,envelope))message="قواعد امضاشدهٔ منابع به‌روز شد.";
+                checked=true;
             }catch(Exception e){message="دریافت یا امضای تنظیمات معتبر نبود؛ تنظیمات سالم قبلی حفظ شد.";}
-            finally{if(c!=null)c.disconnect();p.edit().putLong("last_checked",System.currentTimeMillis()).apply();}
+            finally{if(checked)p.edit().putLong("last_checked",System.currentTimeMillis()).apply();}
             if(cb!=null)cb.done(message);
         });
+    }
+    private static String fetchSignedEnvelope()throws Exception{
+        Exception lastError=null;
+        String[] urls=endpoints();
+        for(int i=0;i<urls.length;i++){
+            HttpURLConnection c=null;
+            try{
+                c=(HttpURLConnection)new URL(urls[i]).openConnection();
+                c.setConnectTimeout(8000);c.setReadTimeout(8000);c.setInstanceFollowRedirects(false);
+                c.setRequestProperty("Accept","application/json");
+                c.setRequestProperty("User-Agent","PooyanTV-Rules/"+BuildConfig.VERSION_NAME);
+                int status=c.getResponseCode();
+                if(status==404&&i+1<urls.length)continue;
+                if(status!=200||c.getContentLength()>8192)throw new IllegalStateException("response");
+                ByteArrayOutputStream out=new ByteArrayOutputStream();
+                try(InputStream in=c.getInputStream()){
+                    byte[] b=new byte[1024];int n;
+                    while((n=in.read(b))!=-1){
+                        if(out.size()+n>8192)throw new IllegalStateException("size");
+                        out.write(b,0,n);
+                    }
+                }
+                return out.toString("UTF-8");
+            }catch(Exception e){lastError=e;}
+            finally{if(c!=null)c.disconnect();}
+        }
+        throw lastError!=null?lastError:new IllegalStateException("unavailable");
     }
     public static String summary(Context c){return "قواعد امضاشده: v"+active.version+" · تلاش مجاز "+active.attempts+" · "+(active.jwFirst?"JW اول":"HTML5 اول")+" · بالاترین نسخه "+prefs(c).getInt("highest",0);}
 }

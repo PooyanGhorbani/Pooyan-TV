@@ -65,7 +65,7 @@ public final class StremioAddonRepository {
             c.setInstanceFollowRedirects(false);
             c.setConnectTimeout(6500);c.setReadTimeout(7000);
             c.setRequestProperty("Accept", "application/json");
-            c.setRequestProperty("User-Agent", "PooyanTV/0.9.9 (Android TV; public JSON addon client)");
+            c.setRequestProperty("User-Agent", "PooyanTV/0.9.10 (Android TV; public JSON addon client)");
             if (c.getResponseCode() != 200) throw new java.io.IOException("Addon response unavailable");
             String ct = c.getContentType();
             if (ct == null || !(ct.toLowerCase(java.util.Locale.ROOT).contains("json")
@@ -85,6 +85,7 @@ public final class StremioAddonRepository {
     private static JSONObject json(String url, int max) throws Exception { return new JSONObject(req(url,max)); }
 
     private static String first(String a, String b) {return a == null || a.trim().isEmpty() ? b : a;}
+    private static String optText(JSONObject o, String key) {return o == null || o.isNull(key) ? "" : o.optString(key, "").trim();}
 
     private static String year(JSONObject obj) {
         String year = first(obj.optString("releaseInfo"), first(obj.optString("year"), obj.optString("released")));
@@ -115,11 +116,11 @@ public final class StremioAddonRepository {
         item.stableId=id.startsWith("tt") && id.matches("tt\\d{5,12}")?id:"";
         item.year=year(obj);
         item.genre=genres(obj);
-                item.description=obj.optString("description","");
-        item.rating=obj.optString("imdbRating",obj.optString("rating","")).trim();
-        item.runtime=obj.optString("runtime","").trim();
-        item.country=obj.optString("country","").trim();
-        item.ageRating=obj.optString("certification","").trim();
+        item.description=optText(obj,"description");
+        item.rating=first(optText(obj,"imdbRating"),optText(obj,"rating"));
+        item.runtime=optText(obj,"runtime");
+        item.country=optText(obj,"country");
+        item.ageRating=optText(obj,"certification");
         org.json.JSONArray directors=obj.optJSONArray("director");
         if(directors!=null)item.director=directors.length()>0?directors.optString(0,""):"";
         else item.director=obj.isNull("director")?"":obj.optString("director","");

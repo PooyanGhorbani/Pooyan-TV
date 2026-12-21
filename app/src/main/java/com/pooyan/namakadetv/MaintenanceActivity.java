@@ -17,20 +17,22 @@ import java.util.concurrent.Executors;
 /** Single remote-friendly settings and health center; does not store browsing or diagnostic secrets. */
 public final class MaintenanceActivity extends Activity {
     private TextView status;
+    private AlertDialog activeDialog;
     private final ExecutorService io=Executors.newSingleThreadExecutor();
     @Override public void onCreate(Bundle state){super.onCreate(state);
-        ScrollView scroll=new ScrollView(this);LinearLayout l=new LinearLayout(this);l.setOrientation(LinearLayout.VERTICAL);l.setPadding(28,25,28,25);l.setBackgroundColor(0xff0B0D14);scroll.addView(l);setContentView(scroll);
+        ScrollView scroll=new ScrollView(this);LinearLayout l=new LinearLayout(this);l.setOrientation(LinearLayout.VERTICAL);l.setPadding(28,25,28,25);l.setBackgroundColor(TvUi.BG);scroll.addView(l);setContentView(scroll);
         TextView title=new TextView(this);title.setText("POOYAN TV · مرکز تنظیمات v"+BuildConfig.VERSION_NAME);title.setTextSize(24);title.setTextColor(-1);l.addView(title);
         status=new TextView(this);status.setTextColor(0xffdddddd);status.setTextSize(16);status.setPadding(0,15,0,14);status.setText(SourceRules.summary(this));l.addView(status);
         add(l,"مدیریت آپدیت: GitHub / نصب APK سازگار",()->startActivity(new Intent(this,UpdaterActivity.class)));
         add(l,"آپدیت قواعد منابع (بدون نصب APK)",()->{info("در حال بررسی تنظیمات عمومی منابع…");SourceRules.refresh(this,this::info);});
         add(l,"پشتیبان‌گیری / بازیابی خانواده",()->startActivity(new Intent(this,BackupActivity.class)));
         add(l,"بررسی سلامت ارتباط با منابع",this::checkSources);
-        add(l,"نمایش وضعیت حافظهٔ موقت",()->{if(io.isShutdown())return;info("در حال محاسبهٔ حافظهٔ موقت…");try{io.execute(()->info("کش فایل‌های موقت برنامه: "+(bytes(getCacheDir())/(1024*1024))+" مگابایت · پوسترها در حافظهٔ RAM محدودند."));}catch(java.util.concurrent.RejectedExecutionException ignored){}});
-        add(l,"پاک‌سازی حافظهٔ موقت",()->new AlertDialog.Builder(this).setTitle("حذف فایل‌های موقت؟")
-            .setMessage("فقط فایل‌های APK موقت و کش داخلی پاک می‌شوند؛ پروفایل‌ها و تاریخچه حفظ می‌شوند.")
-            .setPositiveButton("پاک‌سازی",(d,w)->{CatalogImages.clearAllMemory();if(io.isShutdown())return;info("در حال پاک‌سازی حافظهٔ موقت…");try{io.execute(()->{deleteTree(new File(getCacheDir(),"updates"));info("فایل آپدیت موقت و کش تصویری RAM پاک شد.");});}catch(java.util.concurrent.RejectedExecutionException ignored){}})
-            .setNegativeButton("لغو",null).show());
+        add(l,"نمایش وضعیت حافظهٔ موقت",()->{if(io.isShutdown())return;info("در حال محاسبهٔ حافظهٔ موقت…");try{io.execute(()->info("کش فایل‌های موقت و پوسترهای دیسک: "+(bytes(getCacheDir())/(1024*1024))+" مگابایت · سقف کش پوستر دیسک ۳۶ مگابایت."));}catch(java.util.concurrent.RejectedExecutionException ignored){}});
+        add(l,"پاک‌سازی حافظهٔ موقت",()->{if(activeDialog!=null)try{activeDialog.dismiss();}catch(Exception ignored){}activeDialog=new AlertDialog.Builder(this).setTitle("حذف فایل‌های موقت؟")
+            .setMessage("فقط فایل‌های APK موقت و کش پوسترهای دیسک/RAM پاک می‌شوند؛ پروفایل‌ها و تاریخچه حفظ می‌شوند.")
+            .setPositiveButton("پاک‌سازی",(d,w)->{CatalogImages.clearAllMemory();if(io.isShutdown())return;info("در حال پاک‌سازی حافظهٔ موقت…");try{io.execute(()->{deleteTree(new File(getCacheDir(),"updates"));CatalogImages.clearAllDisk(this);info("فایل آپدیت موقت و کش پوسترهای دیسک و RAM پاک شد.");});}catch(java.util.concurrent.RejectedExecutionException ignored){}})
+            .setNegativeButton("لغو",null).show();});
+        add(l,"گزارش آخرین خطای بحرانی (کرش)",this::showLastCrash);
         add(l,"بازگشت",this::finish);
         if(l.getChildCount()>2)l.getChildAt(2).requestFocus();
     }
@@ -50,5 +52,15 @@ public final class MaintenanceActivity extends Activity {
             report.append("\n").append(SourceRules.summary(this));info(report.toString());
         });}catch(java.util.concurrent.RejectedExecutionException ignored){}
     }
-    @Override protected void onDestroy(){io.shutdownNow();super.onDestroy();}
+    private void showLastCrash(){
+        String report=CrashRecorder.read(this);
+        if(activeDialog!=null)try{activeDialog.dismiss();}catch(Exception ignored){}
+        AlertDialog.Builder dlg=new AlertDialog.Builder(this)
+            .setTitle("گزارش محلی آخرین کرش")
+            .setMessage(report.isEmpty()?"هیچ کرش بحرانی روی این دستگاه ثبت نشده است.":report+"\n\nهیچ لینک، توکن یا اطلاعات خصوصی در این گزارش ذخیره نمی‌شود.")
+            .setPositiveButton("بستن",null);
+        if(!report.isEmpty())dlg.setNeutralButton("پاک‌کردن گزارش",(d,w)->{CrashRecorder.clear(this);info("گزارش کرش پاک شد.");});
+        activeDialog=dlg.show();
+    }
+    @Override protected void onDestroy(){if(activeDialog!=null){try{activeDialog.dismiss();}catch(Exception ignored){}activeDialog=null;}io.shutdownNow();super.onDestroy();}
 }

@@ -25,6 +25,7 @@ import androidx.media3.common.text.Cue;
 import androidx.media3.common.text.CueGroup;
 import androidx.media3.ui.SubtitleView;
 
+import androidx.media3.common.AudioAttributes;
 import androidx.media3.common.C;
 import androidx.media3.common.Format;
 import androidx.media3.common.MediaItem;
@@ -39,6 +40,7 @@ import androidx.media3.exoplayer.trackselection.DefaultTrackSelector;
 import androidx.media3.datasource.DefaultDataSource;
 import androidx.media3.datasource.DefaultHttpDataSource;
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory;
+import androidx.media3.session.MediaSession;
 import androidx.media3.ui.AspectRatioFrameLayout;
 import androidx.media3.ui.PlayerView;
 
@@ -86,7 +88,9 @@ public final class PlayerActivity extends Activity {
     private SubtitleView captions;private final CueDelayQueue<List<Cue>> cueQueue=new CueDelayQueue<>();
     /** Polls delayed subtitle cues only while some are waiting; with no subtitle delay it never wakes the UI thread. */
     private final Runnable cueTicker=new Runnable(){public void run(){if(player!=null){List<Cue> cues=cueQueue.poll(player.getCurrentPosition());if(cues!=null)captions.setCues(cues);}if(!cueQueue.isEmpty())handler.postDelayed(this,100);}};
-    private List<FarsiPlexTitle> episodeContext=new ArrayList<>();private FarsiPlexTitle nextEpisode;
+    private List<FarsiPlexTitle> episodeContext=new ArrayList<>();private FarsiPlexTitle nextEpisode,prefetchedNext;
+    private boolean nextPrefetchStarted;
+    private MediaSession mediaSession;
     private UnifiedRepository nextRepository;private CatalogImages nextImages;private AlertDialog nextDialog,advancedDialog,resumeDialog,activeDialog;
     private UltimateSkipStore skipStore;
     private AlertDialog trackDialog(AlertDialog dialog){if(activeDialog!=null&&activeDialog!=dialog)try{activeDialog.dismiss();}catch(Exception ignored){}activeDialog=dialog;return dialog;}
@@ -111,8 +115,10 @@ public final class PlayerActivity extends Activity {
     private boolean playerErrorShown = false;
     private boolean resumePlayWhenReady = true;
 
+    private final SeekDebouncer seekDebouncer = new SeekDebouncer();
+    private final Runnable commitPendingSeek = this::flushPendingSeek;
     private final Runnable hideControls = () -> {
-        if(player==null||!player.isPlaying()||scrubbing)return;
+        if(player==null||!player.isPlaying()||scrubbing||seekDebouncer.isPending())return;
         if (timelinePanel != null) timelinePanel.setVisibility(View.GONE);
         if (topPanel != null) topPanel.setVisibility(View.GONE);
         if (playerView != null) { playerView.setFocusable(true); playerView.requestFocus(); }
@@ -121,6 +127,7 @@ public final class PlayerActivity extends Activity {
 
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
+        CrashRecorder.install(this);
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         immersive();
         streamUrl = getIntent().getStringExtra(EXTRA_URL);
@@ -212,7 +219,7 @@ public final class PlayerActivity extends Activity {
         LinearLayout head = new LinearLayout(this);
         head.setOrientation(LinearLayout.VERTICAL);
         head.setPadding(dp(28), dp(18), dp(28), dp(12));
-        head.setBackground(TvUi.bg(0xCC0F1320, 18, this));
+        head.setBackground(TvUi.bg(0xD9171310, 18, this));
         topPanel = head;
         titleView = TvUi.text(this, name, 19, TvUi.TEXT, true);
         titleView.setSingleLine(true);
@@ -229,7 +236,7 @@ public final class PlayerActivity extends Activity {
         controls = new LinearLayout(this);
         controls.setOrientation(LinearLayout.HORIZONTAL);
         controls.setPadding(dp(16), dp(10), dp(16), dp(10));
-        controls.setBackground(TvUi.bg(0xD90F1320, 24, this));
+        controls.setBackground(TvUi.bg(0xE0171310, 24, this));
         HorizontalScrollView scroller = new HorizontalScrollView(this);
         scroller.setHorizontalScrollBarEnabled(false);
         scroller.setFillViewport(true);
@@ -239,16 +246,16 @@ public final class PlayerActivity extends Activity {
         timelinePanel=new LinearLayout(this);timelinePanel.setOrientation(LinearLayout.VERTICAL);
         timelinePanel.setLayoutDirection(View.LAYOUT_DIRECTION_LTR);
         timelinePanel.setPadding(dp(18),dp(12),dp(18),dp(10));
-        timelinePanel.setBackground(new android.graphics.drawable.GradientDrawable(android.graphics.drawable.GradientDrawable.Orientation.TOP_BOTTOM,new int[]{0xAA0B0D14,0xF50F1320}));
+        timelinePanel.setBackground(new android.graphics.drawable.GradientDrawable(android.graphics.drawable.GradientDrawable.Orientation.TOP_BOTTOM,new int[]{0xAA0E0B09,0xF5171310}));
         timelineText=TvUi.text(this,"00:00 / --:--    باقی‌مانده: --:--",14,Color.WHITE,false);
         timelineText.setLayoutDirection(View.LAYOUT_DIRECTION_LTR);timelinePanel.addView(timelineText);
         seekBar=new SeekBar(this);seekBar.setMax(10000);seekBar.setKeyProgressIncrement(100);
-        seekBar.setProgressTintList(ColorStateList.valueOf(0xFF7C5CFF));seekBar.setThumbTintList(ColorStateList.valueOf(Color.WHITE));
-        seekBar.setProgressBackgroundTintList(ColorStateList.valueOf(0xFF3A4258));
+        seekBar.setProgressTintList(ColorStateList.valueOf(TvUi.ACCENT));seekBar.setThumbTintList(ColorStateList.valueOf(TvUi.ACCENT_LIGHT));
+        seekBar.setProgressBackgroundTintList(ColorStateList.valueOf(TvUi.BORDER));
         seekBar.setContentDescription("زمان پخش؛ چپ و راست برای جابه‌جایی ده ثانیه");
         timelinePanel.addView(seekBar,new LinearLayout.LayoutParams(-1,dp(42)));
         seekBar.setOnKeyListener((v,k,e)->{
-            if(k==KeyEvent.KEYCODE_DPAD_LEFT||k==KeyEvent.KEYCODE_DPAD_RIGHT){if(e.getAction()==KeyEvent.ACTION_DOWN){seekBy(k==KeyEvent.KEYCODE_DPAD_LEFT?-10000:10000);revealControls();}return true;}
+            if(k==KeyEvent.KEYCODE_DPAD_LEFT||k==KeyEvent.KEYCODE_DPAD_RIGHT){if(e.getAction()==KeyEvent.ACTION_DOWN){queueSeek(k==KeyEvent.KEYCODE_DPAD_LEFT?-10000:10000);revealControls();}return true;}
             if(k==KeyEvent.KEYCODE_DPAD_DOWN){if(e.getAction()==KeyEvent.ACTION_DOWN)playButton.requestFocus();return true;}
             if(k==KeyEvent.KEYCODE_DPAD_CENTER||k==KeyEvent.KEYCODE_ENTER){if(e.getAction()==KeyEvent.ACTION_UP)togglePlayback();return true;}
             return false;
@@ -262,8 +269,8 @@ public final class PlayerActivity extends Activity {
 
         addControl("×", this::finish);
         playButton = addControl("Ⅱ", this::togglePlayback);
-        addControl("− ۱۰", () -> seekBy(-10000));
-        addControl("+ ۳۰", () -> seekBy(30000));
+        addControl("− ۱۰", () -> queueSeek(-10000));
+        addControl("+ ۳۰", () -> queueSeek(30000));
         addControl("⋯", this::showMoreControls);
         for(int i=0;i<controls.getChildCount();i++){
             final View v=controls.getChildAt(i);
@@ -368,11 +375,24 @@ public final class PlayerActivity extends Activity {
             .setTrackTypeDisabled(C.TRACK_TYPE_TEXT,profilePrefs.getBoolean("subtitle_off",false));
         if(ultimateNetMode()==2)startTracks.setMaxVideoSize(1280,720);
         trackSelector.setParameters(startTracks);
+        AudioAttributes audioAttributes = new AudioAttributes.Builder()
+                .setUsage(C.USAGE_MEDIA)
+                .setContentType(C.AUDIO_CONTENT_TYPE_MOVIE)
+                .build();
         player = new ExoPlayer.Builder(this)
                 .setTrackSelector(trackSelector)
                 .setLoadControl(ultimateLoadControl())
                 .setMediaSourceFactory(mediaSources)
+                .setAudioAttributes(audioAttributes, true)
                 .build();
+        player.setVideoChangeFrameRateStrategy(C.VIDEO_CHANGE_FRAME_RATE_STRATEGY_ONLY_IF_SEAMLESS);
+        try {
+            mediaSession = new MediaSession.Builder(this, player)
+                    .setId("pooyan_player_" + System.identityHashCode(this))
+                    .build();
+        } catch (Throwable ignored) {
+            mediaSession = null;
+        }
         player.addAnalyticsListener(new androidx.media3.exoplayer.analytics.AnalyticsListener(){
             @Override public void onBandwidthEstimate(androidx.media3.exoplayer.analytics.AnalyticsListener.EventTime time,int elapsedMs,long bytes,long bitrate){if(elapsedMs>0&&bytes>0)bandwidthEstimate=bitrate;}
         });
@@ -436,14 +456,15 @@ public final class PlayerActivity extends Activity {
     }
     private void togglePlayback() {
         if (player == null) return;
+        flushPendingSeek();
         if(player.getPlaybackState()==Player.STATE_ENDED){cancelNext();nextOffered=false;player.seekTo(0);player.play();return;}
         if (player.getPlayWhenReady()) player.pause(); else player.play();
     }
     private boolean canSeek(){return player!=null&&PlaybackResumePolicy.canSeek(player.getDuration(),player.isCurrentMediaItemLive(),player.isCurrentMediaItemSeekable());}
     private void updateTimeline(){
         if(player==null||seekBar==null)return;
-        long position=playbackPosition(),duration=player.getDuration();
-        if (player.getPlaybackState()==Player.STATE_READY && !recovery.pending()) pendingPosition=position;
+        long position=seekDebouncer.isPending()?seekDebouncer.target():playbackPosition(),duration=player.getDuration();
+        if (player.getPlaybackState()==Player.STATE_READY && !recovery.pending() && !seekDebouncer.isPending()) pendingPosition=position;
         boolean finite=duration>0&&duration!=C.TIME_UNSET&&!player.isCurrentMediaItemLive();
         timelineText.setText(PlaybackResumePolicy.time(position)+" / "+(finite?PlaybackResumePolicy.time(duration):player.isCurrentMediaItemLive()?"زنده":"--:--")+"    باقی‌مانده: "+(finite?PlaybackResumePolicy.time(Math.max(0,duration-position)):"--:--")+ultimateBufferText(position));
         boolean enabled=!switching&&canSeek();
@@ -451,7 +472,28 @@ public final class PlayerActivity extends Activity {
         seekBar.setEnabled(enabled);seekBar.setFocusable(enabled);
         if(!scrubbing)seekBar.setProgress(finite?(int)Math.min(10000,10000d*position/duration):0);
     }
+    private void queueSeek(long deltaMs){
+        if(switching||!canSeek())return;
+        long preview=seekDebouncer.step(player.getCurrentPosition(),deltaMs,player.getDuration());
+        updateTimeline();
+        if(stateView!=null)stateView.setText("پرش به "+PlaybackResumePolicy.time(preview)+" ("+SeekDebouncer.formatDelta(seekDebouncer.totalDelta())+")");
+        handler.removeCallbacks(commitPendingSeek);
+        handler.postDelayed(commitPendingSeek,SeekDebouncer.DEFAULT_DELAY_MS);
+    }
+    private void flushPendingSeek(){
+        handler.removeCallbacks(commitPendingSeek);
+        long target=seekDebouncer.consume();
+        if(target<0||player==null||switching||!canSeek())return;
+        player.seekTo(target);
+        updateTimeline();
+        saveProgress();
+    }
+    private void cancelPendingSeek(){
+        handler.removeCallbacks(commitPendingSeek);
+        seekDebouncer.cancel();
+    }
     private void seekBy(long deltaMs){
+        cancelPendingSeek();
         if(switching||!canSeek())return;
         player.seekTo(PlaybackResumePolicy.seek(player.getCurrentPosition(),deltaMs,player.getDuration()));
         updateTimeline();saveProgress();
@@ -575,10 +617,26 @@ public final class PlayerActivity extends Activity {
             PlaybackCandidate best=SmartQuality.atMost(SmartQuality.variants(candidates,currentCandidate,explicitProviderTrial),Math.min(ultimateNetMode()==2?720:1080,SmartQuality.ceiling(bandwidthEstimate)));
             if(best!=null&&currentCandidate!=null&&best.height>currentCandidate.height){smartSession.changed(false);switchQualitySource(best);getIntent().putExtra("ultimate_manual","");}
         }
+        maybePrefetchNextEpisode();
+    }
+    private void maybePrefetchNextEpisode(){
+        if(player==null||stopping||switching||nextEpisode==null||nextRepository==null||offline())return;
+        if(!NextEpisodePrefetchPolicy.shouldPrefetch(player.getCurrentPosition(),player.getDuration(),
+                player.isCurrentMediaItemLive(),profilePrefs.getBoolean("autoplay",true),
+                nextEpisode!=null,nextPrefetchStarted))return;
+        nextPrefetchStarted=true;
+        final FarsiPlexTitle target=nextEpisode;
+        nextRepository.detail(target,(resolved,error)->{
+            if(stopping||isFinishing()||isDestroyed()||nextEpisode==null||!target.url.equals(nextEpisode.url))return;
+            if(resolved!=null&&(!resolved.publicStream.isEmpty()||!resolved.trialStreams.isEmpty())){
+                prefetchedNext=resolved;
+            }
+        });
     }
     private void switchQualitySource(PlaybackCandidate c){
         if(c==null||!StreamDetector.isDirectMedia(c.url))return;
         if(currentCandidate!=null&&currentCandidate.url.equals(c.url))return;
+        flushPendingSeek();
         long position=playbackPosition();
         boolean playing=player!=null?player.getPlayWhenReady():resumePlayWhenReady;
         cancelRecovery();nextLoading=false;cancelNext();nextOffered=false;currentReady=false;
@@ -635,14 +693,26 @@ public final class PlayerActivity extends Activity {
         long position = playbackPosition();
         if (recovery.pending() && duration<=0 && compatibleDuration>0) duration=compatibleDuration;
         long safeDuration=duration>0&&duration!=C.TIME_UNSET?duration:0;
-        if(player.getPlaybackState()==Player.STATE_ENDED){library.complete(name,streamUrl,pageUrl,safeDuration);if(!ultimateKey.isEmpty())new UltimateProgressStore(this).saveForPage(ultimateKey,pageUrl==null?"":pageUrl,safeDuration,safeDuration,true);return;}
-        if(position<=0){
-            if(player.getPlaybackState()==Player.STATE_READY)library.removePlayback(streamUrl,pageUrl);
+        if(player.getPlaybackState()==Player.STATE_ENDED){
+            library.complete(name,streamUrl,pageUrl,safeDuration);
+            if(!ultimateKey.isEmpty())new UltimateProgressStore(this).saveForPage(ultimateKey,pageUrl==null?"":pageUrl,safeDuration,safeDuration,true);
+            WatchNextPublisher.removeAsync(this,pageUrl);
             return;
         }
+        if(position<=0){
+            if(player.getPlaybackState()==Player.STATE_READY){library.removePlayback(streamUrl,pageUrl);WatchNextPublisher.removeAsync(this,pageUrl);}
+            return;
+        }
+        boolean done=library.isComplete(position,safeDuration);
         library.savePlayback(name, streamUrl, pageUrl, position, safeDuration);
-        if(!ultimateKey.isEmpty())new UltimateProgressStore(this).saveForPage(ultimateKey,pageUrl==null?"":pageUrl,position,safeDuration,
-            library.isComplete(position,safeDuration));
+        if(!ultimateKey.isEmpty())new UltimateProgressStore(this).saveForPage(ultimateKey,pageUrl==null?"":pageUrl,position,safeDuration,done);
+        if(done)WatchNextPublisher.removeAsync(this,pageUrl);
+        else{
+            String kind=TitleKindResolver.resolveKind(this,pageUrl);
+            String poster="";
+            for(LibraryStore.Entry e:library.recentPages())if(pageUrl!=null&&pageUrl.equals(e.pageUrl)){poster=e.posterUrl;break;}
+            WatchNextPublisher.publishAsync(this,name,pageUrl,kind,poster,position,safeDuration);
+        }
     }
 
     @Override public boolean dispatchKeyEvent(KeyEvent e) {
@@ -667,7 +737,7 @@ public final class PlayerActivity extends Activity {
                 revealControls(); return true;
             }
             if (key == KeyEvent.KEYCODE_MEDIA_FAST_FORWARD || key == KeyEvent.KEYCODE_MEDIA_REWIND) {
-                seekBy(key == KeyEvent.KEYCODE_MEDIA_FAST_FORWARD ? 30000 : -10000);
+                queueSeek(key == KeyEvent.KEYCODE_MEDIA_FAST_FORWARD ? 30000 : -10000);
                 revealControls(); return true;
             }
             if (key == KeyEvent.KEYCODE_MENU || key == KeyEvent.KEYCODE_SETTINGS ||
@@ -684,7 +754,7 @@ public final class PlayerActivity extends Activity {
             }
             if (controls != null && !controls.isShown()) {
                 if (key == KeyEvent.KEYCODE_DPAD_LEFT || key == KeyEvent.KEYCODE_DPAD_RIGHT) {
-                    seekBy(key == KeyEvent.KEYCODE_DPAD_LEFT ? -10000 : 10000);
+                    queueSeek(key == KeyEvent.KEYCODE_DPAD_LEFT ? -10000 : 10000);
                     revealControls();if(seekBar!=null&&seekBar.isEnabled())seekBar.requestFocus();return true;
                 }
                 if (key == KeyEvent.KEYCODE_DPAD_CENTER || key == KeyEvent.KEYCODE_ENTER ||
@@ -710,10 +780,16 @@ public final class PlayerActivity extends Activity {
         if(nextDialog!=null){nextDialog.dismiss();nextDialog=null;}
     }
     @Override protected void onStop() {
+        flushPendingSeek();
         smartSession.resetClock();stopping=true;playbackGeneration++;switching=false;nextLoading=false;cancelNext();handler.removeCallbacks(cueTicker);cueQueue.clear();
         handler.removeCallbacks(progressSaver);
         handler.removeCallbacks(timelineTick);
         handler.removeCallbacks(hideControls);
+        nextPrefetchStarted=false;prefetchedNext=null;
+        if (mediaSession != null) {
+            try { mediaSession.release(); } catch (Throwable ignored) {}
+            mediaSession = null;
+        }
         if (player != null) {
             resumePlayWhenReady = player.getPlayWhenReady();
             long duration = player.getDuration();
@@ -813,9 +889,11 @@ public final class PlayerActivity extends Activity {
     }
     private void ultimateRebuildPlayer(){
         if(player==null||stopping||isFinishing())return;
+        flushPendingSeek();
         pendingPosition=playbackPosition();
         resumePlayWhenReady=player.getPlayWhenReady();
         saveProgress();cancelRecovery();cancelNext();handler.removeCallbacks(cueTicker);cueQueue.clear();
+        if(mediaSession!=null){try{mediaSession.release();}catch(Throwable ignored){}mediaSession=null;}
         player.release();player=null;trackSelector=null;
         if(playerView!=null)playerView.setPlayer(null);
         initPlayer();
@@ -852,6 +930,7 @@ public final class PlayerActivity extends Activity {
     };
 
     private void cancelRecovery() {
+        cancelPendingSeek();
         playbackGeneration++;
         handler.removeCallbacks(stablePlayback);
         if (retryTask != null) handler.removeCallbacks(retryTask);
@@ -885,6 +964,7 @@ public final class PlayerActivity extends Activity {
 
     private void handleFailure(PlaybackException error) {
         if (switching || stopping || playerErrorShown || isFinishing() || player == null) return;
+        cancelPendingSeek();
         handler.removeCallbacks(stablePlayback);
         cancelNext();
         nextLoading = false;
@@ -1116,16 +1196,30 @@ public final class PlayerActivity extends Activity {
     }
     private void cancelNext(){if(nextCountdown!=null)nextCountdown.cancel();handler.removeCallbacks(nextTicker);if(nextDialog!=null){nextDialog.dismiss();nextDialog=null;}nextCountdown=null;}
     private void playNextEpisode(){
-        if(nextLoading||stopping||nextEpisode==null)return;nextLoading=true;cancelNext();stateView.setText("در حال بررسی قسمت بعد…");
+        if(nextLoading||stopping||nextEpisode==null)return;
+        cancelNext();
+        FarsiPlexTitle ready=prefetchedNext;
+        prefetchedNext=null;
+        if(ready!=null&&ready.url.equals(nextEpisode.url)){
+            String manualLink=new LocalStreams(this).get("farsiplex:"+nextEpisode.url);
+            if(manualLink!=null||!ready.publicStream.isEmpty()){launchNext(ready,manualLink,false);return;}
+            if(!ready.trialStreams.isEmpty()){
+                trackDialog(new AlertDialog.Builder(this).setTitle("قسمت بعد")
+                    .setMessage("لینک پیدا شد ولی بررسی اولیه کامل نیست. پخش آزمایشی؟")
+                    .setPositiveButton("پخش",(d,w)->launchNext(ready,null,true)).setNegativeButton("لغو",null).show());
+                return;
+            }
+        }
+        nextLoading=true;stateView.setText("در حال بررسی قسمت بعد…");
         nextRepository.detail(nextEpisode,(resolved,error)->{if(stopping||isFinishing()||!nextLoading)return;
             nextLoading=false;
             String manualLink=new LocalStreams(this).get("farsiplex:"+nextEpisode.url);
             if(resolved==null){toast("قسمت بعد در دسترس نیست.");return;}
             if(manualLink!=null||!resolved.publicStream.isEmpty()){launchNext(resolved,manualLink,false);return;}
             if(!resolved.trialStreams.isEmpty()){
-                new AlertDialog.Builder(this).setTitle("قسمت بعد")
+                trackDialog(new AlertDialog.Builder(this).setTitle("قسمت بعد")
                     .setMessage("لینک پیدا شد ولی بررسی اولیه کامل نیست. پخش آزمایشی؟")
-                    .setPositiveButton("پخش",(d,w)->launchNext(resolved,null,true)).setNegativeButton("لغو",null).show();
+                    .setPositiveButton("پخش",(d,w)->launchNext(resolved,null,true)).setNegativeButton("لغو",null).show());
             }else toast("قسمت بعد منبع عمومی قابل‌پخش ندارد؛ پخش خودکار متوقف شد.");
         });
     }

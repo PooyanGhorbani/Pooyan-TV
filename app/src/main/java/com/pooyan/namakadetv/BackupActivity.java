@@ -21,14 +21,15 @@ public final class BackupActivity extends Activity {
     private static final int EXPORT=410,IMPORT=411;
     private final ExecutorService io=Executors.newSingleThreadExecutor();
     private TextView status;
+    private AlertDialog activeDialog;
     @Override public void onCreate(Bundle saved){super.onCreate(saved);
-        LinearLayout layout=new LinearLayout(this);layout.setOrientation(LinearLayout.VERTICAL);layout.setPadding(28,28,28,20);layout.setBackgroundColor(0xff0B0D14);
+        LinearLayout layout=new LinearLayout(this);layout.setOrientation(LinearLayout.VERTICAL);layout.setPadding(28,28,28,20);layout.setBackgroundColor(TvUi.BG);
         TextView title=new TextView(this);title.setText("Pooyan TV · پشتیبان‌گیری خانوادگی");title.setTextColor(-1);title.setTextSize(24);layout.addView(title);
         status=new TextView(this);status.setText("پروفایل‌ها، علاقه‌مندی‌ها، پیشرفت تماشا و تنظیمات مجاز ذخیره می‌شوند. کلیدها، توکن‌ها و لینک‌های ویدئویی ذخیره نمی‌شوند.");status.setTextSize(16);status.setTextColor(0xffdddddd);layout.addView(status);
         add(layout,"ذخیرهٔ پشتیبان همهٔ پروفایل‌ها",()->pick(false));
-        add(layout,"بازیابی پشتیبان روی نصب تازه",()->new AlertDialog.Builder(this).setTitle("تأیید بازیابی")
+        add(layout,"بازیابی پشتیبان روی نصب تازه",()->{if(activeDialog!=null)try{activeDialog.dismiss();}catch(Exception ignored){}activeDialog=new AlertDialog.Builder(this).setTitle("تأیید بازیابی")
             .setMessage("بازیابی فقط روی نصب تازهٔ بدون سابقه انجام می‌شود و اطلاعات موجود را جایگزین نمی‌کند. فایل را از منبع مطمئن انتخاب کن.")
-            .setNegativeButton("لغو",null).setPositiveButton("انتخاب فایل",(d,w)->pick(true)).show());
+            .setNegativeButton("لغو",null).setPositiveButton("انتخاب فایل",(d,w)->pick(true)).show();});
         add(layout,"بازگشت",this::finish);setContentView(layout);
         if(layout.getChildCount()>2)layout.getChildAt(2).requestFocus();
     }
@@ -58,5 +59,5 @@ public final class BackupActivity extends Activity {
             }catch(Exception ex){info("عملیات انجام نشد: "+ex.getMessage());}
         });}catch(java.util.concurrent.RejectedExecutionException ignored){}
     }
-    @Override protected void onDestroy(){io.shutdownNow();super.onDestroy();}
+    @Override protected void onDestroy(){if(activeDialog!=null){try{activeDialog.dismiss();}catch(Exception ignored){}activeDialog=null;}io.shutdownNow();super.onDestroy();}
 }
