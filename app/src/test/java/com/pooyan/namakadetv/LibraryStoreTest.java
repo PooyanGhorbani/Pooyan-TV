@@ -19,6 +19,8 @@ public class LibraryStoreTest {
   });
   return (SharedPreferences)Proxy.newProxyInstance(LibraryStoreTest.class.getClassLoader(),new Class[]{SharedPreferences.class},(p,m,a)->{
    if(m.getName().startsWith("get")&&a!=null&&a.length==2)return values.getOrDefault((String)a[0],a[1]);
+   if(m.getName().equals("hashCode"))return System.identityHashCode(p);
+   if(m.getName().equals("equals"))return p==a[0];
    if(m.getName().equals("getAll"))return values;
    if(m.getName().equals("edit"))return editor;
    throw new UnsupportedOperationException(m.getName());

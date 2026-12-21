@@ -60,6 +60,7 @@ public final class V0910TazhibGoldTest {
     }
 
     @Test public void homeIsDeclutteredAndSurpriseLivesInSearch() throws Exception {
+        new ProfileStore(ApplicationProvider.getApplicationContext()).picker(false);
         Intent offline = new Intent(ApplicationProvider.getApplicationContext(), MainActivity.class)
                 .putExtra(MainActivity.EXTRA_OFFLINE_UI_TEST, true);
         ActivityController<MainActivity> controller = Robolectric.buildActivity(MainActivity.class, offline).setup();
@@ -82,12 +83,14 @@ public final class V0910TazhibGoldTest {
     }
 
     @Test public void detailScreenUsesCleanThreeButtonRowWithUnifiedMoreMenuAndCleanBack() throws Exception {
+        new ProfileStore(ApplicationProvider.getApplicationContext()).picker(false);
         Intent offline = new Intent(ApplicationProvider.getApplicationContext(), MainActivity.class)
                 .putExtra(MainActivity.EXTRA_OFFLINE_UI_TEST, true);
         ActivityController<MainActivity> controller = Robolectric.buildActivity(MainActivity.class, offline).setup();
         MainActivity activity = controller.get();
         ShadowLooper.idleMainLooper(100, TimeUnit.MILLISECONDS);
 
+        assertEquals("home", field(activity, "screen"));
         FarsiPlexTitle movie = new FarsiPlexTitle("https://farsiplex.com/movie/tazhib-demo/", "movie", "فیلم تذهیب");
         movie.trailerUrl = "https://www.youtube.com/watch?v=dQw4w9WgXcQ";
         movie.trialStreams.add(new PlaybackCandidate("https://pl.farsiplex.buzz/movies/demo.720.mp4?md5=test", movie.url, 720, false));
