@@ -141,7 +141,7 @@ public final class ArchiveMoviesRepository {
         try{
             c=(HttpURLConnection)new URL(url).openConnection();
             c.setConnectTimeout(6500);c.setReadTimeout(9000);c.setInstanceFollowRedirects(false);
-            c.setRequestProperty("User-Agent","PooyanTV/0.8.2 (Android TV; open-film metadata)");
+            c.setRequestProperty("User-Agent","PooyanTV/0.9.9 (Android TV; open-film metadata)");
             c.setRequestProperty("Accept","application/json");
             if(c.getResponseCode()!=200)throw new java.io.IOException("Archive API unavailable");
             String ct=c.getContentType();
@@ -160,24 +160,24 @@ public final class ArchiveMoviesRepository {
         return new JSONObject(readJson(address));
     }
     private void delivery(List<FarsiPlexTitle> films,String error,FarsiPlexRepository.Result cb){
-        if(closed)return;
-        activity.runOnUiThread(()->{if(!closed)cb.receive(films,error);});
+        if(closed||activity.isFinishing()||activity.isDestroyed())return;
+        activity.runOnUiThread(()->{if(!closed&&!activity.isFinishing()&&!activity.isDestroyed())cb.receive(films,error);});
     }
     public void list(String kind,int page,FarsiPlexRepository.Result cb){
-        if(!"movie".equals(kind)||page<1||page>10){cb.receive(Collections.emptyList(),null);return;}
-        worker.execute(()->{
+        if(closed||worker.isShutdown()||!"movie".equals(kind)||page<1||page>10){cb.receive(Collections.emptyList(),null);return;}
+        try{worker.execute(()->{
             List<FarsiPlexTitle> items=page==1?openFilms():new ArrayList<>();String error=null;
             try{for(FarsiPlexTitle film:catalog(query(QUERY,page),24))items.add(film);}
             catch(Exception ignored){if(items.isEmpty())error="دریافت فیلم‌های آزاد از آرشیو ممکن نشد؛ اتصال شبکه را بررسی کن.";}
             delivery(items,error,cb);
-        });
+        });}catch(java.util.concurrent.RejectedExecutionException ignored){}
     }
     public void search(String input,FarsiPlexRepository.Result cb){
         String term=input==null?"":input.trim();if(term.isEmpty()){cb.receive(Collections.emptyList(),null);return;}
         if(term.length()>75)term=term.substring(0,75);
         final String cleaned=term.replaceAll("[^\\p{L}\\p{N}\\s-]"," ").replaceAll("\\s+"," ").trim();
-        if(cleaned.isEmpty()){cb.receive(Collections.emptyList(),null);return;}
-        worker.execute(()->{
+        if(cleaned.isEmpty()||closed||worker.isShutdown()){cb.receive(Collections.emptyList(),null);return;}
+        try{worker.execute(()->{
             List<FarsiPlexTitle> out=new ArrayList<>();String error=null;
             for(FarsiPlexTitle film:openFilms())if(SearchPolicy.matches(film,cleaned))out.add(film);
             try{
@@ -185,7 +185,7 @@ public final class ArchiveMoviesRepository {
                 out.addAll(catalog(query(QUERY+" AND (title:\""+escaped+"\" OR description:\""+escaped+"\")",1),24));
             }catch(Exception ignored){if(out.isEmpty())error="جست‌وجوی فیلم‌های آزاد در حال حاضر در دسترس نیست.";}
             delivery(out,error,cb);
-        });
+        });}catch(java.util.concurrent.RejectedExecutionException ignored){}
     }
     static List<PlaybackCandidate> mediaFiles(String identifier,JSONObject response){
         JSONArray files=response.optJSONArray("files");if(!id(identifier)||files==null)return Collections.emptyList();
@@ -215,7 +215,8 @@ public final class ArchiveMoviesRepository {
                 cb.receive(film,null);return;
             }
         }
-        worker.execute(()->{
+        if(closed||worker.isShutdown())return;
+        try{worker.execute(()->{
             FarsiPlexTitle full=item;String error=null;
             try{
                 String identifier=page.substring((ARCHIVE+"details/").length());
@@ -235,8 +236,9 @@ public final class ArchiveMoviesRepository {
                 error="ممکن است فیلم حذف شده باشد یا اینترنت به آرشیو دسترسی نداشته باشد.";
             }
             FarsiPlexTitle ready=full;String message=error;
-            if(!closed)activity.runOnUiThread(()->{if(!closed)cb.receive(ready,message);});
-        });
+            if(!closed&&!activity.isFinishing()&&!activity.isDestroyed())
+                activity.runOnUiThread(()->{if(!closed&&!activity.isFinishing()&&!activity.isDestroyed())cb.receive(ready,message);});
+        });}catch(java.util.concurrent.RejectedExecutionException ignored){}
     }
     public void close(){closed=true;worker.shutdownNow();}
 }

@@ -5,8 +5,12 @@ import java.util.Locale;
 public final class ImageUrlPolicy {
     private ImageUrlPolicy(){}
     static boolean movielandPosterAllowed(URI uri) {
-        return ("image.movieland.af".equals(uri.getHost()) || "cdn1.movieland.af".equals(uri.getHost()))
-                && uri.getRawPath() != null && uri.getRawPath().matches("/images/\\d{4}/[a-zA-Z0-9._-]+\\.(?:jpg|jpeg|png|webp)")
+        String host = uri.getHost();
+        if (host == null) return false;
+        host = host.toLowerCase(Locale.ROOT);
+        String rawPath = uri.getRawPath();
+        return ("image.movieland.af".equals(host) || "cdn1.movieland.af".equals(host))
+                && rawPath != null && rawPath.toLowerCase(Locale.ROOT).matches("/images/\\d{4}/[a-z0-9._-]+\\.(?:jpg|jpeg|png|webp)")
                 && uri.getRawQuery() == null;
     }
 

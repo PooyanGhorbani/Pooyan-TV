@@ -30,6 +30,7 @@ public final class BackupActivity extends Activity {
             .setMessage("بازیابی فقط روی نصب تازهٔ بدون سابقه انجام می‌شود و اطلاعات موجود را جایگزین نمی‌کند. فایل را از منبع مطمئن انتخاب کن.")
             .setNegativeButton("لغو",null).setPositiveButton("انتخاب فایل",(d,w)->pick(true)).show());
         add(layout,"بازگشت",this::finish);setContentView(layout);
+        if(layout.getChildCount()>2)layout.getChildAt(2).requestFocus();
     }
     private void add(LinearLayout layout,String text,Runnable click){Button b=new Button(this);b.setText(text);b.setOnClickListener(v->click.run());layout.addView(b);}
     private void info(String text){runOnUiThread(()->{if(!isFinishing()&&!isDestroyed())status.setText(text);});}
@@ -41,8 +42,9 @@ public final class BackupActivity extends Activity {
     }
     @Override protected void onActivityResult(int request,int result,Intent data){super.onActivityResult(request,result,data);
         if(result!=RESULT_OK||data==null||data.getData()==null||request!=EXPORT&&request!=IMPORT)return;
+        if(io.isShutdown())return;
         Uri uri=data.getData();info("در حال پردازش فایل…");
-        io.execute(()->{
+        try{io.execute(()->{
             try{
                 if(request==EXPORT){byte[] json=FamilyBackup.exportAll(this).getBytes(StandardCharsets.UTF_8);
                     try(OutputStream out=getContentResolver().openOutputStream(uri,"w")){if(out==null)throw new IllegalStateException("فایل قابل نوشتن نیست");out.write(json);}
@@ -54,7 +56,7 @@ public final class BackupActivity extends Activity {
                     int count=FamilyBackup.importAll(this,buf.toString("UTF-8"));info(count+" پروفایل بازیابی شد. برنامه را دوباره باز کن.");
                 }
             }catch(Exception ex){info("عملیات انجام نشد: "+ex.getMessage());}
-        });
+        });}catch(java.util.concurrent.RejectedExecutionException ignored){}
     }
     @Override protected void onDestroy(){io.shutdownNow();super.onDestroy();}
 }

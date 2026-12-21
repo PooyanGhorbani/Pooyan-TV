@@ -32,7 +32,7 @@ public final class AiResolverClient {
                 connection.setRequestProperty("Accept","application/json");
                 connection.setRequestProperty("X-Pooyan-Token",accessCode.trim());
                 connection.setDoOutput(true);
-                JSONObject req=new JSONObject();req.put("pageUrl",page);req.put("title",title);
+                JSONObject req=new JSONObject();req.put("pageUrl",page);req.put("title",title==null?"":title);
                 byte[] body=req.toString().getBytes(StandardCharsets.UTF_8);
                 if(body.length>4096)throw new IllegalArgumentException("درخواست بیش از حد بزرگ است.");
                 try(java.io.OutputStream out=connection.getOutputStream()){out.write(body);}

@@ -72,13 +72,26 @@ public final class CatalogImages {
         view.addOnAttachStateChangeListener(attach);
     }
     private void fetch(ImageView view,String url){
-        if(pool.isShutdown()||inFlight.size()>=24)return;inFlight.add(url);
-        pool.submit(()->{Bitmap bitmap=download(url);if(bitmap!=null)memory.put(url,bitmap);
+        if(pool.isShutdown()||inFlight.size()>=24)return;
+        final java.lang.ref.WeakReference<ImageView> target=new java.lang.ref.WeakReference<>(view);
+        inFlight.add(url);
+        try{pool.submit(()->{Bitmap bitmap=download(url);if(bitmap!=null)memory.put(url,bitmap);
+            if(activity.isFinishing()||activity.isDestroyed()){
+                activity.runOnUiThread(()->inFlight.remove(url));return;
+            }
             activity.runOnUiThread(()->{inFlight.remove(url);
-                if(bitmap==null){if(failedUntil.size()>=256)failedUntil.clear();failedUntil.put(url,System.currentTimeMillis()+30000);}else failedUntil.remove(url);
+                if(bitmap==null){if(failedUntil.size()>=256)failedUntil.clear();failedUntil.put(url,System.currentTimeMillis()+30000);}
+                else{
+                    failedUntil.remove(url);
+                    ImageView iv=target.get();
+                    if(iv!=null&&iv.isAttachedToWindow()){
+                        Binding b=(Binding)iv.getTag(R.id.poster_binding);
+                        if(b!=null&&url.equals(b.url))iv.setImageBitmap(bitmap);
+                    }
+                }
                 if(!activity.isFinishing()&&!activity.isDestroyed())activity.getWindow().getDecorView().invalidate();
             });
-        });
+        });}catch(java.util.concurrent.RejectedExecutionException e){inFlight.remove(url);}
     }
     private Bitmap download(String url){
         HttpURLConnection con=null;
@@ -94,6 +107,7 @@ public final class CatalogImages {
             try(InputStream input=con.getInputStream();ByteArrayOutputStream out=new ByteArrayOutputStream()){
                 byte[] chunk=new byte[8192];int n;while((n=input.read(chunk))!=-1){if(out.size()+n>2200000)return null;out.write(chunk,0,n);}
                 byte[] bytes=out.toByteArray();BitmapFactory.Options opts=new BitmapFactory.Options();opts.inJustDecodeBounds=true;BitmapFactory.decodeByteArray(bytes,0,bytes.length,opts);
+                if(opts.outWidth<=0||opts.outHeight<=0)return null;
                 opts.inSampleSize=1;while(opts.outWidth/opts.inSampleSize>720||opts.outHeight/opts.inSampleSize>1080)opts.inSampleSize*=2;
                 opts.inJustDecodeBounds=false;return BitmapFactory.decodeByteArray(bytes,0,bytes.length,opts);
             }

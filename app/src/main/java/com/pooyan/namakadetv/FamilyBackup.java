@@ -154,7 +154,9 @@ public final class FamilyBackup {
         }
                 registry.select(first);return input.length();
         }catch(Exception failure){
-            for(java.util.Map.Entry<SharedPreferences,java.util.Map<String,?>> entry:snapshots.entrySet())writeMap(entry.getKey(),entry.getValue());
+            for(java.util.Map.Entry<SharedPreferences,java.util.Map<String,?>> entry:snapshots.entrySet()){
+                try{writeMap(entry.getKey(),entry.getValue());}catch(Exception rollbackError){android.util.Log.w("FamilyBackup","rollback failed",rollbackError);}
+            }
             throw failure;
         }
     }

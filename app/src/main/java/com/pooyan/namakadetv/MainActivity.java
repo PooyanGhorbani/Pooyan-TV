@@ -172,7 +172,7 @@ public final class MainActivity extends Activity {
         navigation.setBackgroundColor(0xFF111626);
         navigation.setFocusable(false);
         TextView brand=text("POOYAN TV",18,WHITE,true);brand.setTag("navigation-brand");navigation.addView(brand,lp(-1,42));
-        TextView subtitle=text("SMART CINEMA · 0.9.8",10,TvUi.ACCENT_LIGHT,true);subtitle.setTag("navigation-subtitle");navigation.addView(subtitle,lp(-1,25));
+        TextView subtitle=text("SMART CINEMA · "+BuildConfig.VERSION_NAME,10,TvUi.ACCENT_LIGHT,true);subtitle.setTag("navigation-subtitle");navigation.addView(subtitle,lp(-1,25));
         TextView profileShortcut=button("◉  پروفایل",false,()->chooseProfile(false));
         profileShortcut.setTag("nav:پروفایل‌ها");profileShortcut.setContentDescription("پروفایل‌ها");
         profileShortcut.setCompoundDrawablesRelativeWithIntrinsicBounds(R.drawable.ic_nav_profile,0,0,0);
@@ -847,10 +847,11 @@ public final class MainActivity extends Activity {
         infoPanel.addView(summary,lp(-1,62));
 
         LibraryStore library=new LibraryStore(this);
+        String itemIdentity=PlaybackResumePolicy.identity("",item.url);
         LibraryStore.Entry resume=null;
-        for(LibraryStore.Entry entry:library.resumeList())if(entry.pageUrl.equals(item.url)){resume=entry;break;}
+        for(LibraryStore.Entry entry:library.resumeList())if(PlaybackResumePolicy.identity(entry.url,entry.pageUrl).equals(itemIdentity)){resume=entry;break;}
         boolean completed=false;
-        for(LibraryStore.Entry entry:library.completed())if(entry.pageUrl.equals(item.url)){completed=true;break;}
+        for(LibraryStore.Entry entry:library.completed())if(PlaybackResumePolicy.identity(entry.url,entry.pageUrl).equals(itemIdentity)){completed=true;break;}
         if(resume!=null){
             TextView watchState=text("ادامهٔ تماشا  ·  "+PlaybackResumePolicy.time(resume.positionMs),13,0xFFFFC857,true);
             watchState.setTag("detail-watch-state");LinearLayout.LayoutParams stateParams=lp(-1,28);stateParams.topMargin=dp(3);infoPanel.addView(watchState,stateParams);
@@ -865,7 +866,7 @@ public final class MainActivity extends Activity {
             watched.setTag("detail-watch-state");infoPanel.addView(watched,lp(-1,28));
         }else if(!"series".equals(item.kind)){
             UltimateProgressStore.Progress previous=new UltimateProgressStore(this).get(UltimateIdentity.contentKey(item));
-            if(previous!=null&&previous.position>0&&!new LibraryStore(this).forgotten(item.url,"")){
+            if(previous!=null&&previous.position>0&&!library.forgotten(item.url,"")){
                 infoPanel.addView(text(previous.complete?"✓  تماشا شده":"▶  ادامه از "+PlaybackResumePolicy.time(previous.position),
                     13,0xFFFFC857,true),lp(-1,28));
             }
@@ -1063,8 +1064,9 @@ public final class MainActivity extends Activity {
                 addContinueWatching();refreshFeaturedCarousel();
             }
             View target=returnFocus;returnView=null;returnFocus=null;returnContent=null;returnNavigation=null;returnStatus=null;
+            focus.reset();
             focus.wire();
-            if("home".equals(screen)&&!offlineUiTest&&(loadedMovies.isEmpty()||loadedSeries.isEmpty()))home();
+            if("home".equals(screen)&&!offlineUiTest&&(loadedMovies.isEmpty()||loadedSeries.isEmpty())){home();return;}
             if(("movies".equals(screen)||"series".equals(screen))&&fetching){fetching=false;fetchNextPage();}
             if(target!=null){
                 View restored=target.isAttachedToWindow()?target:target.getTag()==null?null:root.findViewWithTag(target.getTag());
@@ -1314,7 +1316,7 @@ public final class MainActivity extends Activity {
                     if(!addonKind.isEmpty()){url=raw;kind=addonKind;}
                     else {url=FarsiPlexUrlPolicy.normalize(FarsiPlexUrlPolicy.SITE,raw);
                         kind=FarsiPlexUrlPolicy.mediaType(url);}
-                }else if(kind.isEmpty())kind=url.contains("/movies/")?"movie":"series";
+                }else if(kind.isEmpty())kind=url.contains("/episodes/")?"episode":url.contains("/series")?"series":"movie";
                 if(url.isEmpty()) {url=ArchiveMoviesRepository.safePage(raw);if(!url.isEmpty())kind="movie";}
                 if(url.isEmpty() && source.experimentalCatalogEnabled()){
                     kind=MovielandCatalog.kind(raw);
@@ -1330,7 +1332,17 @@ public final class MainActivity extends Activity {
         }catch(Exception e){android.util.Log.w("MainActivity","operation failed (ignored)",e);}
         return result;
     }
-    private boolean isFavorite(FarsiPlexTitle item){for(FarsiPlexTitle f:favoriteItems())if(sameSavedPage(f.url,item.url))return true;return false;}
+    private boolean isFavorite(FarsiPlexTitle item){
+        if(item==null||item.url==null||item.url.isEmpty())return false;
+        try{
+            JSONArray json=new JSONArray(preferences.getString("favorites","[]"));
+            for(int i=0;i<Math.min(json.length(),150);i++){
+                JSONObject j=json.optJSONObject(i);
+                if(j!=null&&sameSavedPage(j.optString("url",""),item.url))return true;
+            }
+        }catch(Exception ignored){}
+        return false;
+    }
     private void toggleFavorite(FarsiPlexTitle item){
         try{
             JSONArray original=new JSONArray(preferences.getString("favorites","[]")), next=new JSONArray();
@@ -1371,10 +1383,12 @@ public final class MainActivity extends Activity {
         if("followed".equals(mode)){
             List<UltimateFollowStore.Followed> followed=new UltimateFollowStore(this).all();
             if(followed.isEmpty())content.addView(text("سریالی را از صفحهٔ جزئیات دنبال کن.",16,MUTED,false),lp(-1,75));
+            boolean kidEnabled=new UltimateKidMode(this).enabled();
+            UltimateWatchlist hiddenList=new UltimateWatchlist(this);
             for(UltimateFollowStore.Followed entry:followed){
                 FarsiPlexTitle item=new FarsiPlexTitle(entry.url,"series",entry.name);item.year=entry.year;
                 int pending=entry.pending;
-                if(!new UltimateKidMode(this).enabled()&&!new UltimateWatchlist(this).marked("hidden",item))content.addView(button(entry.name+(pending>0?" · "+pending+" قسمت جدید":""),false,()->detail(item)),lp(-1,53));
+                if(!kidEnabled&&!hiddenList.marked("hidden",item))content.addView(button(entry.name+(pending>0?" · "+pending+" قسمت جدید":""),false,()->detail(item)),lp(-1,53));
             }
             content.addView(button("بررسی قسمت‌های جدید",false,()->ultimateScanFollowed(true)),lp(230,48));
         }else{
@@ -1633,7 +1647,7 @@ public final class MainActivity extends Activity {
             new AlertDialog.Builder(this).setTitle("منابع و اتصال").setItems(options,(d,n)->{
                 switch(n){case 0:configureStremioAddon();break;case 1:configureAI(null);break;
                     case 2:ultimateDiagnostics();break;case 3:ultimateScanFollowed(true);break;
-                    case 4:SourceRules.refresh(this,msg->runOnUiThread(()->{if(!destroyed)info(msg);}));break;
+                    case 4:SourceRules.refresh(this,msg->runOnUiThread(()->{if(!destroyed&&!isFinishing()&&!isDestroyed())info(msg);}));break;
                     case 5:new AlertDialog.Builder(this).setTitle("بازگشت تنظیمات منابع؟").setPositiveButton("بازگشت",(a,b)->{SourceRules.rollback(this);info(SourceRules.summary(this));}).setNegativeButton("لغو",null).show();break;}
             }).setNegativeButton("بازگشت",(d,n)->settingsUnlocked()).show();return;
         }
@@ -1692,9 +1706,9 @@ public final class MainActivity extends Activity {
                     new UltimateProgressStore(this).completedKeys(catalog),true):
                     UltimateDiscovery.collection(catalog,n==0?"comedy":n==1?"new":n==2?"classic":n==3?"top":"all");
                 if(n==7){ultimateChooseCollection();return;}
-                if(n==5||n==6){UltimateWatchlist states=new UltimateWatchlist(this);
+                if(n==5||n==6){UltimateWatchlist states=new UltimateWatchlist(this);UltimateKidMode kids=new UltimateKidMode(this);
                     items=new ArrayList<>();catalog.addAll(0,new SavedTitleStore(this).all());for(FarsiPlexTitle item:catalog)
-                        if(new UltimateKidMode(this).visible(item)&&states.marked(n==5?"hidden":"later",item))items.add(item);
+                        if(kids.visible(item)&&states.marked(n==5?"hidden":"later",item))items.add(item);
                 }else items=ultimateVisible(items);
                 begin("collections");title(labels[n],"فقط بر اساس اطلاعات دریافت‌شده و همین پروفایل");
                 if(items.isEmpty())content.addView(text("عنوانی در این مجموعه نیست.",17,MUTED,false),lp(-1,65));
@@ -1766,8 +1780,9 @@ public final class MainActivity extends Activity {
             FarsiPlexTitle item=new FarsiPlexTitle(f.url,"series",f.name);item.year=f.year;
             source.detail(item,(value,error)->{
                 int newly=value!=null&&value.episodes!=null?follows.observe(item,value.episodes):0;
+                if(destroyed||isFinishing()||isDestroyed())return;
                 runOnUiThread(()->{
-                    if(destroyed)return;
+                    if(destroyed||isFinishing()||isDestroyed())return;
                     found[0]+=newly;finished[0]++;
                     if(newly>0)info(f.name+" · "+newly+" قسمت جدید شناسایی شد.");
                     else if(manually&&finished[0]>=limit&&found[0]==0)
@@ -1797,9 +1812,10 @@ public final class MainActivity extends Activity {
                 String title=names.get(n);
                 List<FarsiPlexTitle> catalog=new ArrayList<>(loadedMovies);catalog.addAll(loadedSeries);
                 List<FarsiPlexTitle> items=new ArrayList<>();
+                UltimateKidMode kids=new UltimateKidMode(this);
                 catalog.addAll(0,new SavedTitleStore(this).all());
                 for(FarsiPlexTitle item:catalog)
-                    if(new UltimateKidMode(this).visible(item)&&store.contains(title,item))items.add(item);
+                    if(kids.visible(item)&&store.contains(title,item))items.add(item);
                 begin("collections");title(title,"مجموعهٔ همین پروفایل");
                 if(items.isEmpty())content.addView(text("هنوز فیلمی به این مجموعه اضافه نشده است.",17,MUTED,false),lp(-1,70));
                 else showGrid(content,UltimateDiscovery.unique(items));
@@ -1840,7 +1856,7 @@ public final class MainActivity extends Activity {
     private void ultimateDiagnostics(){
         new AlertDialog.Builder(this).setTitle("مرکز سلامت پخش")
             .setMessage(new UltimateDiagnostics(this).summary()+"\n\n"+SourceRules.summary(this)+"\n"+SourceHealth.summary()+"\n\nآدرس خصوصی و توکن ذخیره نمی‌شود.")
-            .setNegativeButton("آزمایش شبکه",(d,n)->{info("در حال آزمایش شبکه…");localIo.execute(()->{String result=CinemaDiagnostics.check(getApplicationContext());runOnUiThread(()->{if(!destroyed&&!isFinishing())new AlertDialog.Builder(this).setTitle("نتیجهٔ آزمایش اتصال").setMessage(result).setPositiveButton("بستن",null).show();});});})
+            .setNegativeButton("آزمایش شبکه",(d,n)->{if(destroyed||localIo.isShutdown())return;info("در حال آزمایش شبکه…");try{localIo.execute(()->{String result=CinemaDiagnostics.check(getApplicationContext());runOnUiThread(()->{if(!destroyed&&!isFinishing()&&!isDestroyed())new AlertDialog.Builder(this).setTitle("نتیجهٔ آزمایش اتصال").setMessage(result).setPositiveButton("بستن",null).show();});});}catch(java.util.concurrent.RejectedExecutionException ignored){}})
             .setPositiveButton("بستن",null)
             .setNeutralButton("پاک‌کردن آمار",(d,n)->new UltimateDiagnostics(this).reset()).show();
     }
@@ -1863,7 +1879,7 @@ public final class MainActivity extends Activity {
     private void historyEntries(List<LibraryStore.Entry> list,boolean completed){if(new UltimateKidMode(this).enabled())return;begin("history");title(completed?"تمام‌شده‌ها":"تاریخچه","");renderHistory(list);}
     private void renderHistory(List<LibraryStore.Entry> list){
         if(list.isEmpty())content.addView(text("هنوز چیزی تماشا نشده است.",16,MUTED,false),lp(-1,65));
-        for(LibraryStore.Entry e:list)content.addView(button(e.title+" · "+PlaybackResumePolicy.time(e.positionMs),false,()->new AlertDialog.Builder(this).setTitle(e.title).setItems(new String[]{"بازکردن عنوان","حذف فقط این مورد"},(d,n)->{if(n==1){new LibraryStore(this).forget(e.pageUrl,e.url);new UltimateProgressStore(this).forgetPage(e.pageUrl);historyScreen();}else if(DataTransfer.page(e.pageUrl)){String kind=FarsiPlexUrlPolicy.mediaType(e.pageUrl);if(!ArchiveMoviesRepository.safePage(e.pageUrl).isEmpty())kind="movie";if(kind.isEmpty())kind=e.pageUrl.contains("/episodes/")?"episode":e.pageUrl.contains("/series")?"series":"movie";detail(new FarsiPlexTitle(e.pageUrl,kind,e.title));}else play(e.title,e.url,e.pageUrl);}).show()),lp(-1,60));
+        for(LibraryStore.Entry e:list)content.addView(button(e.title+" · "+PlaybackResumePolicy.time(e.positionMs),false,()->new AlertDialog.Builder(this).setTitle(e.title).setItems(new String[]{"بازکردن عنوان","حذف فقط این مورد"},(d,n)->{if(n==1){new LibraryStore(this).forget(e.pageUrl,e.url);new UltimateProgressStore(this).forgetPage(e.pageUrl);historyScreen();}else if(DataTransfer.page(e.pageUrl)||!StremioAddonRepository.kindFor(this,e.pageUrl).isEmpty()){String kind=FarsiPlexUrlPolicy.mediaType(e.pageUrl);if(kind.isEmpty())kind=StremioAddonRepository.kindFor(this,e.pageUrl);if(kind.isEmpty())kind=MovielandCatalog.kind(e.pageUrl);if(kind.isEmpty()&&!ArchiveMoviesRepository.safePage(e.pageUrl).isEmpty())kind="movie";if(kind.isEmpty())kind=e.pageUrl.contains("/episodes/")?"episode":e.pageUrl.contains("/series")?"series":"movie";detail(new FarsiPlexTitle(e.pageUrl,kind,e.title));}else play(e.title,e.url,e.pageUrl);}).show()),lp(-1,60));
     }
     private void voiceSearch(){
         Intent speech=new Intent(android.speech.RecognizerIntent.ACTION_RECOGNIZE_SPEECH);speech.putExtra(android.speech.RecognizerIntent.EXTRA_LANGUAGE_MODEL,android.speech.RecognizerIntent.LANGUAGE_MODEL_FREE_FORM);speech.putExtra(android.speech.RecognizerIntent.EXTRA_LANGUAGE,ProfileStore.data(this,"player_preferences").getString("voice","fa-IR"));speech.putExtra(android.speech.RecognizerIntent.EXTRA_PROMPT,"نام فیلم یا سریال");
@@ -1878,8 +1894,9 @@ public final class MainActivity extends Activity {
         if(request==VOICE){String text=result==RESULT_OK&&data!=null?VoiceInputPolicy.result(data.getStringArrayListExtra(android.speech.RecognizerIntent.EXTRA_RESULTS)):"";if(!text.isEmpty())search(text);else{Toast.makeText(this,VoiceInputPolicy.error(true,false),Toast.LENGTH_LONG).show();askSearch();}return;}
         if((request!=EXPORT&&request!=IMPORT)||result!=RESULT_OK||data==null||data.getData()==null)return;
         android.net.Uri uri=data.getData();String transferProfile=new ProfileStore(this).active();SharedPreferences snapshot=preferences;LibraryStore library=new LibraryStore(this);
-        if(request==EXPORT){localIo.execute(()->{try(java.io.OutputStream out=getContentResolver().openOutputStream(uri)){if(out==null)throw new java.io.IOException();out.write(DataTransfer.exportData(snapshot,library).getBytes(java.nio.charset.StandardCharsets.UTF_8));runOnUiThread(()->Toast.makeText(this,"خروجی بدون توکن و لینک رسانه ذخیره شد",Toast.LENGTH_LONG).show());}catch(Exception e){runOnUiThread(()->Toast.makeText(this,"ذخیرهٔ فایل انجام نشد",Toast.LENGTH_LONG).show());}});}
-        else localIo.execute(()->{try(java.io.InputStream in=getContentResolver().openInputStream(uri);java.io.ByteArrayOutputStream out=new java.io.ByteArrayOutputStream()){if(in==null)throw new java.io.IOException();byte[] b=new byte[4096];int n;while((n=in.read(b))!=-1){if(out.size()+n>DataTransfer.MAX_BYTES)throw new java.io.IOException();out.write(b,0,n);}String raw=out.toString("UTF-8");runOnUiThread(()->{if(destroyed||!transferProfile.equals(new ProfileStore(this).active()))return;new AlertDialog.Builder(this).setTitle("دادهٔ فایل با همین پروفایل ادغام شود؟").setMessage("این روش به دادهٔ خصوصی v0.5.1 دسترسی ندارد. فقط فایل خروجی سازگار پذیرفته می‌شود؛ دادهٔ فعلی پاک نمی‌شود.").setNegativeButton("لغو",null).setPositiveButton("ادغام",(d,w)->localIo.execute(()->{try{if(!transferProfile.equals(new ProfileStore(this).active()))return;DataTransfer.importData(raw,snapshot,library);runOnUiThread(()->{if(!destroyed)home();});}catch(Exception e){runOnUiThread(()->Toast.makeText(this,"فایل معتبر یا سازگار نیست؛ کلید و لینک خصوصی وارد نمی‌شود",Toast.LENGTH_LONG).show());}})).show();});}catch(Exception e){runOnUiThread(()->Toast.makeText(this,"خواندن فایل انجام نشد یا بیش از حد بزرگ است",Toast.LENGTH_LONG).show());}});
+        if(destroyed||localIo.isShutdown())return;
+        if(request==EXPORT){try{localIo.execute(()->{try(java.io.OutputStream out=getContentResolver().openOutputStream(uri)){if(out==null)throw new java.io.IOException();out.write(DataTransfer.exportData(snapshot,library).getBytes(java.nio.charset.StandardCharsets.UTF_8));runOnUiThread(()->{if(!destroyed&&!isFinishing()&&!isDestroyed())Toast.makeText(this,"خروجی بدون توکن و لینک رسانه ذخیره شد",Toast.LENGTH_LONG).show();});}catch(Exception e){runOnUiThread(()->{if(!destroyed&&!isFinishing()&&!isDestroyed())Toast.makeText(this,"ذخیرهٔ فایل انجام نشد",Toast.LENGTH_LONG).show();});}});}catch(java.util.concurrent.RejectedExecutionException ignored){}}
+        else try{localIo.execute(()->{try(java.io.InputStream in=getContentResolver().openInputStream(uri);java.io.ByteArrayOutputStream out=new java.io.ByteArrayOutputStream()){if(in==null)throw new java.io.IOException();byte[] b=new byte[4096];int n;while((n=in.read(b))!=-1){if(out.size()+n>DataTransfer.MAX_BYTES)throw new java.io.IOException();out.write(b,0,n);}String raw=out.toString("UTF-8");runOnUiThread(()->{if(destroyed||isFinishing()||isDestroyed()||!transferProfile.equals(new ProfileStore(this).active()))return;new AlertDialog.Builder(this).setTitle("دادهٔ فایل با همین پروفایل ادغام شود؟").setMessage("این روش به دادهٔ خصوصی v0.5.1 دسترسی ندارد. فقط فایل خروجی سازگار پذیرفته می‌شود؛ دادهٔ فعلی پاک نمی‌شود.").setNegativeButton("لغو",null).setPositiveButton("ادغام",(d,w)->{if(destroyed||localIo.isShutdown())return;try{localIo.execute(()->{try{if(!transferProfile.equals(new ProfileStore(this).active()))return;DataTransfer.importData(raw,snapshot,library);runOnUiThread(()->{if(!destroyed&&!isFinishing()&&!isDestroyed())home();});}catch(Exception e){runOnUiThread(()->{if(!destroyed&&!isFinishing()&&!isDestroyed())Toast.makeText(this,"فایل معتبر یا سازگار نیست؛ کلید و لینک خصوصی وارد نمی‌شود",Toast.LENGTH_LONG).show();});}});}catch(java.util.concurrent.RejectedExecutionException ignored){}}).show();});}catch(Exception e){runOnUiThread(()->{if(!destroyed&&!isFinishing()&&!isDestroyed())Toast.makeText(this,"خواندن فایل انجام نشد یا بیش از حد بزرگ است",Toast.LENGTH_LONG).show();});}});}catch(java.util.concurrent.RejectedExecutionException ignored){}
     }
     @Override protected void onResume(){
         super.onResume();scheduleHeroRotation();

@@ -74,7 +74,7 @@ export function mediaHostAllowed(url, source, env = {}) {
   let u;
   try { u = new URL(url); } catch { return false; }
   if (u.protocol !== 'https:' || u.username || u.password || u.port) return false;
-  const extra = String(env.MEDIA_ALLOWED_HOSTS || DEFAULT_MEDIA_HOSTS.join(',')).split(',').map(s => s.trim().toLowerCase()).filter(Boolean);
+  const extra = String(env.MEDIA_ALLOWED_HOSTS ?? DEFAULT_MEDIA_HOSTS.join(',')).split(',').map(s => s.trim().toLowerCase()).filter(Boolean);
   const hosts = new Set([...extra, ...((source && source.mediaHosts) || [])]);
   return hosts.has(u.hostname.toLowerCase());
 }

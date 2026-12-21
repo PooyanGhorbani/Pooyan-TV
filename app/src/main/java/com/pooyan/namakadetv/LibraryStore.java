@@ -131,9 +131,11 @@ public final class LibraryStore {
     public List<Entry> watched(){return read("watched");}
     public List<Entry> completed(){return read("completed");}
     public void complete(String title,String stream,String page,long duration){synchronized(preferences){
-        clearForgotten(page,stream);
-        Entry entry=new Entry(title,stream,page,Math.max(0,duration),Math.max(0,duration),System.currentTimeMillis());
-        upsert("watched",entry,200);upsert("completed",entry,200);removePlayback(stream,page);
+        String target=StreamDetector.isHttpsUrl(stream)?stream:page;
+        if(!StreamDetector.isHttpsUrl(target))return;
+        clearForgotten(page,target);
+        Entry entry=new Entry(title,target,page==null?"":page,Math.max(0,duration),Math.max(0,duration),System.currentTimeMillis());
+        upsert("watched",entry,200);upsert("completed",entry,200);removePlayback(target,page);
     }}
     public void forget(String page,String stream){synchronized(preferences){
         String id=PlaybackResumePolicy.identity(stream,page);

@@ -56,7 +56,8 @@ public final class DiscoveryPolicy {
         List<FarsiPlexTitle> candidates=new ArrayList<>();
         if(ranked!=null)for(FarsiPlexTitle t:ranked)if(t!=null&&!seen.contains(t.url))candidates.add(t);
         if(candidates.isEmpty())for(FarsiPlexTitle t:catalog)if(t!=null&&!seen.contains(t.url))candidates.add(t);
-        if(candidates.isEmpty())candidates.addAll(catalog);
+        if(candidates.isEmpty())for(FarsiPlexTitle t:catalog)if(t!=null)candidates.add(t);
+        if(candidates.isEmpty())return null;
         return candidates.get((int)Math.floorMod(seed,candidates.size()));
     }
 }

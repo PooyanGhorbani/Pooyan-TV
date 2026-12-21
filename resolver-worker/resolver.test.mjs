@@ -3,7 +3,7 @@ import { webcrypto } from 'node:crypto';
 if (!globalThis.crypto) globalThis.crypto = webcrypto;
 import assert from 'node:assert/strict';
 import { publicPage, videoCandidates, directMedia, handle, createState, loadSources, matchPage, secureEquals, readTextLimited } from './index.mjs';
-import { createBudget } from './limits.mjs';
+import { createBudget, createLimiter, createTtlCache } from './limits.mjs';
 
 const TOKEN = 'secret-access-code-0123456789';
 const env = () => ({ TV_ACCESS_TOKEN: TOKEN, DEEPSEEK_API_KEY: 'dummy', MEDIA_ALLOWED_HOSTS: 'cdn.example.com,farsiplex.com' });
@@ -346,4 +346,62 @@ test('oversized streamed request is cancelled before the remaining body is read'
   });
   assert.equal((await run(req)).status,413);
   assert.equal(cancelled,true);
+});
+
+
+// ------------------------------------------------------------------ v0.9.9 Final Optimization regressions
+test('v0.9.9 redirect with missing or blank Location fails immediately without looping', async () => {
+  let calls = 0;
+  const mock = async (url) => {
+    calls++;
+    if (url === page) return new Response(null, { status: 302 });
+    throw Error('unexpected ' + url);
+  };
+  const e = { ...env(), DEEPSEEK_API_KEY: '' };
+  assert.equal((await (await run(request(), e, mock)).json()).status, 'unavailable');
+  assert.equal(calls, 1);
+
+  let mediaCalls = 0;
+  const mediaMock = async (url) => {
+    if (url === page) return html('<video src="https://cdn.example.com/film.mp4"></video>');
+    if (url.endsWith('film.mp4')) { mediaCalls++; return new Response(null, { status: 302, headers: { location: '   ' } }); }
+    throw Error('unexpected ' + url);
+  };
+  assert.equal((await (await run(request(), e, mediaMock)).json()).status, 'unavailable');
+  assert.equal(mediaCalls, 1); // malformed redirect is terminal; no GET fallback or loop
+});
+
+test('v0.9.9 createLimiter enforces maxKeys even under non-expired unique key flood', () => {
+  const lim = createLimiter({ limit: 5, windowMs: 60_000, maxKeys: 10 });
+  for (let i = 0; i < 40; i++) lim.take('client-' + i, 1000);
+  assert.ok(lim.size() <= 10, 'limiter must never exceed maxKeys, got ' + lim.size());
+});
+
+test('v0.9.9 createTtlCache update at capacity does not evict another entry', () => {
+  const cache = createTtlCache(2);
+  cache.set('a', 1, 10_000, 100);
+  cache.set('b', 2, 10_000, 100);
+  cache.set('a', 3, 10_000, 200);
+  assert.equal(cache.get('a', 200), 3);
+  assert.equal(cache.get('b', 200), 2);
+});
+
+test('v0.9.9 explicit empty MEDIA_ALLOWED_HOSTS does not fall back to default hosts', async () => {
+  const e = {
+    ...env(),
+    DEEPSEEK_API_KEY: '',
+    MEDIA_ALLOWED_HOSTS: '',
+    SOURCES_JSON: JSON.stringify([{
+      id: 'library',
+      pageHosts: ['media.example.org'],
+      pathPattern: '^/title/[a-z0-9-]+/?$',
+      mediaHosts: ['cdn.example.org'],
+    }]),
+  };
+  const custom = 'https://media.example.org/title/film-1/';
+  const mock = async (url) => {
+    if (url === custom) return html('<video src="https://pl.farsiplex.buzz/film.mp4"></video>');
+    throw Error('must not probe default host: ' + url);
+  };
+  assert.equal((await (await run(request(custom), e, mock)).json()).status, 'unavailable');
 });

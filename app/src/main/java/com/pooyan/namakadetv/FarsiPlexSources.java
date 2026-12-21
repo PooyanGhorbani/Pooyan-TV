@@ -76,6 +76,7 @@ final class FarsiPlexSources {
         if (!MediaProbe.providerMedia(url)) { rejected = true; return; }
         for (PlaybackCandidate c : entries) if (c.url.equals(url)) return;
         String path = URI.create(url).getPath();
+        if (path == null) path = "";
         Matcher height = HEIGHT.matcher(label + " " + path.substring(path.lastIndexOf('/') + 1));
         entries.add(new PlaybackCandidate(url, page, height.find() ? Integer.parseInt(height.group(1)) : 0, false));
     }
@@ -84,12 +85,20 @@ final class FarsiPlexSources {
         int depth = 0;
         char quote = 0;
         boolean escape = false;
-        for (int i = begin; i < Math.min(text.length(), begin + 128 * 1024); i++) {
+        int limit = Math.min(text.length(), begin + 128 * 1024);
+        for (int i = begin; i < limit; i++) {
             char c = text.charAt(i);
             if (quote != 0) {
                 if (escape) escape = false;
                 else if (c == '\\') escape = true;
                 else if (c == quote) quote = 0;
+            } else if (c == '/' && i + 1 < limit && text.charAt(i + 1) == '/') {
+                i += 2;
+                while (i < limit && text.charAt(i) != '\n' && text.charAt(i) != '\r') i++;
+            } else if (c == '/' && i + 1 < limit && text.charAt(i + 1) == '*') {
+                int endComment = text.indexOf("*/", i + 2);
+                if (endComment < 0 || endComment >= limit) return -1;
+                i = endComment + 1;
             } else if (c == '"' || c == '\'') quote = c;
             else if (c == '{' || c == '[') {
                 if (++depth > 32) return -1;

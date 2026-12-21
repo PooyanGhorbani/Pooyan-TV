@@ -33,8 +33,11 @@ final class CatalogMetadata {
     static void details(FarsiPlexTitle t,PublicTitleMetadata.Details m){
         if(!m.year.isEmpty())t.year=m.year;
         if(!m.genre.isEmpty())t.genre=m.genre;
-        t.ageRating=m.ageRating;t.stableId=m.stableId;
-        t.rating=m.rating;t.runtime=m.runtime;t.cast=m.cast;
+        if(!m.ageRating.isEmpty())t.ageRating=m.ageRating;
+        if(!m.stableId.isEmpty())t.stableId=m.stableId;
+        if(!m.rating.isEmpty())t.rating=m.rating;
+        if(!m.runtime.isEmpty())t.runtime=m.runtime;
+        if(!m.cast.isEmpty())t.cast=m.cast;
     }
     static void inherit(FarsiPlexTitle result,FarsiPlexTitle seed){
         if(result.year.isEmpty())result.year=seed.year;
@@ -44,6 +47,7 @@ final class CatalogMetadata {
         if(result.ageRating.isEmpty())result.ageRating=seed.ageRating;
         if(result.rating.isEmpty())result.rating=seed.rating;
         if(!result.name.equals(seed.name)&&!seed.name.isEmpty()&&!result.aliases.contains(seed.name))result.aliases.add(seed.name);
-        result.season=seed.season;result.episode=seed.episode;
+        if(result.season==0)result.season=seed.season;
+        if(result.episode==0)result.episode=seed.episode;
     }
 }

@@ -87,7 +87,9 @@ public final class PlayerActivity extends Activity {
     /** Polls delayed subtitle cues only while some are waiting; with no subtitle delay it never wakes the UI thread. */
     private final Runnable cueTicker=new Runnable(){public void run(){if(player!=null){List<Cue> cues=cueQueue.poll(player.getCurrentPosition());if(cues!=null)captions.setCues(cues);}if(!cueQueue.isEmpty())handler.postDelayed(this,100);}};
     private List<FarsiPlexTitle> episodeContext=new ArrayList<>();private FarsiPlexTitle nextEpisode;
-    private UnifiedRepository nextRepository;private CatalogImages nextImages;private AlertDialog nextDialog,advancedDialog,resumeDialog;
+    private UnifiedRepository nextRepository;private CatalogImages nextImages;private AlertDialog nextDialog,advancedDialog,resumeDialog,activeDialog;
+    private UltimateSkipStore skipStore;
+    private AlertDialog trackDialog(AlertDialog dialog){if(activeDialog!=null&&activeDialog!=dialog)try{activeDialog.dismiss();}catch(Exception ignored){}activeDialog=dialog;return dialog;}
     private EpisodeOrder.Countdown nextCountdown;
     private final Runnable nextTicker=new Runnable(){public void run(){if(stopping||nextDialog==null||!nextDialog.isShowing()||nextCountdown==null)return;boolean advance=player!=null&&EpisodeOrder.advancing(player.isPlaying(),player.getPlaybackState()==Player.STATE_ENDED,player.getPlayWhenReady());if(nextCountdown.tick(advance,!stopping)){playNextEpisode();return;}nextDialog.setTitle("قسمت بعد · "+nextCountdown.remaining()+" ثانیه"+(advance?"":" · مکث"));handler.postDelayed(this,1000);}};
     private LibraryStore library;
@@ -136,6 +138,7 @@ public final class PlayerActivity extends Activity {
             finish(); return;
         }
         library = new LibraryStore(this);
+        skipStore = new UltimateSkipStore(this);
         explicitProviderTrial=getIntent().getBooleanExtra("explicit_provider_trial",false);
         ultimateTrailerPlayback=getIntent().getBooleanExtra("ultimate_trailer",false);
         ultimateKey=getIntent().getStringExtra("ultimate_key");if(ultimateKey==null)ultimateKey="";
@@ -292,24 +295,24 @@ public final class PlayerActivity extends Activity {
     }
     private void cleanSubtitleMenu(){
         String[] labels={"انتخاب زیرنویس","افزودن زیرنویس از لینک","تنظیم ظاهر و زمان‌بندی"};
-        new AlertDialog.Builder(this).setOnKeyListener(this::dialogMediaKey)
+        trackDialog(new AlertDialog.Builder(this).setOnKeyListener(this::dialogMediaKey)
             .setTitle("زیرنویس").setItems(labels,(d,n)->{
                 switch(n){case 0:chooseTrack(C.TRACK_TYPE_TEXT);break;
                     case 1:addSubtitle();break;case 2:cleanSubtitleAdvanced();break;}
-            }).setNegativeButton("بستن",null).show();
+            }).setNegativeButton("بستن",null).show());
     }
     private void cleanSubtitleAdvanced(){
         String[] labels={"اندازهٔ زیرنویس","تأخیر زیرنویس","موقعیت زیرنویس","سبک زیرنویس"};
-        new AlertDialog.Builder(this).setOnKeyListener(this::dialogMediaKey)
+        trackDialog(new AlertDialog.Builder(this).setOnKeyListener(this::dialogMediaKey)
             .setTitle("تنظیمات پیشرفتهٔ زیرنویس").setItems(labels,(d,n)->{
                 switch(n){case 0:subtitleSize();break;case 1:subtitleDelay();break;
                     case 2:subtitlePosition();break;case 3:subtitleStyle();break;}
-            }).setNegativeButton("بستن",null).show();
+            }).setNegativeButton("بستن",null).show());
     }
     private void cleanAdvancedPlayback(){
         String[] labels={"سرعت پخش","حالت اینترنت و بافر","اندازهٔ تصویر",
             "پرش دستی ۹۰ ثانیه","قسمت بعد","تیتراژ آغازین سریال","آمار شبکه و پخش"};
-        new AlertDialog.Builder(this).setOnKeyListener(this::dialogMediaKey)
+        trackDialog(new AlertDialog.Builder(this).setOnKeyListener(this::dialogMediaKey)
             .setTitle("کنترل‌های پیشرفته").setItems(labels,(d,n)->{
                 switch(n){case 0:chooseSpeed();break;
                     case 1:ultimateBufferSettings();break;
@@ -321,16 +324,16 @@ public final class PlayerActivity extends Activity {
                     case 4:showNext(true);break;
                     case 5:cleanIntroMenu();break;case 6:profilePrefs.edit().putBoolean("show_traffic",!profilePrefs.getBoolean("show_traffic",false)).apply();updateTraffic();break;}
                 revealControls();
-            }).setNegativeButton("بستن",null).show();
+            }).setNegativeButton("بستن",null).show());
     }
     private void cleanIntroMenu(){
         String[] labels={"رد کردن تیتراژ آغازین (نشانگر دستی)","ثبت پایان تیتراژ آغازین","رد کردن خودکار نشانگر ثبت‌شده: "+(profilePrefs.getBoolean("auto_intro",false)?"روشن":"خاموش")};
-        new AlertDialog.Builder(this).setOnKeyListener(this::dialogMediaKey)
+        trackDialog(new AlertDialog.Builder(this).setOnKeyListener(this::dialogMediaKey)
             .setTitle("تیتراژ آغازین سریال").setMessage("نشانگر ابتدای سریال به‌صورت دستی ثبت می‌شود؛ تشخیص خودکار ویدئویی وجود ندارد.")
             .setItems(labels,(d,n)->{
                 if(n==0)ultimateSkipIntro();else if(n==1)ultimateMarkIntroEnd();else profilePrefs.edit().putBoolean("auto_intro",!profilePrefs.getBoolean("auto_intro",false)).apply();
                 revealControls();
-            }).setNegativeButton("بستن",null).show();
+            }).setNegativeButton("بستن",null).show());
     }
     private TextView addControl(String label, Runnable run) {
         TextView v = TvUi.focusButton(this, label, false, () -> { run.run(); revealControls(); });
@@ -456,11 +459,11 @@ public final class PlayerActivity extends Activity {
     private void chooseSpeed() {
         final float[] speeds = {0.75f, 1f, 1.25f, 1.5f, 2f};
         String[] labels = {"0.75×", "1× (معمولی)", "1.25×", "1.5×", "2×"};
-        new AlertDialog.Builder(this).setOnKeyListener(this::dialogMediaKey).setTitle("سرعت پخش")
+        trackDialog(new AlertDialog.Builder(this).setOnKeyListener(this::dialogMediaKey).setTitle("سرعت پخش")
                 .setItems(labels, (d,n) -> {
                     speed = speeds[n]; if (player != null) player.setPlaybackSpeed(speed);
                     toast("سرعت " + labels[n]);
-                }).show();
+                }).show());
     }
     private static final class TrackChoice {
         final Tracks.Group group;
@@ -496,7 +499,7 @@ public final class PlayerActivity extends Activity {
         if (labels.size() == 1 && type != C.TRACK_TYPE_TEXT) {
             toast("این منبع فقط انتخاب خودکار دارد."); return null;
         }
-        return new AlertDialog.Builder(this).setOnKeyListener(this::dialogMediaKey).setTitle(heading)
+        return trackDialog(new AlertDialog.Builder(this).setOnKeyListener(this::dialogMediaKey).setTitle(heading)
                 .setItems(labels.toArray(new String[0]), (d,n) -> {
                     DefaultTrackSelector.Parameters.Builder builder = trackSelector.buildUponParameters()
                             .clearOverridesOfType(type);
@@ -515,7 +518,7 @@ public final class PlayerActivity extends Activity {
                                         choice.group.getMediaTrackGroup(), choice.index));
                     }
                     trackSelector.setParameters(builder);
-                }).show();
+                }).show());
     }
     private AlertDialog chooseQualitySource(){
         java.util.Map<Integer,PlaybackCandidate> byHeight=new java.util.TreeMap<>(java.util.Collections.reverseOrder());
@@ -524,16 +527,17 @@ public final class PlayerActivity extends Activity {
         List<Integer> heights=new ArrayList<>(byHeight.keySet());
         String[] labels=new String[heights.size()+1];labels[0]="خودکار · متناسب با اینترنت";
         for(int i=0;i<heights.size();i++)labels[i+1]=heights.get(i)+"p"+(currentCandidate!=null&&currentCandidate.height==heights.get(i)?" ✓":"");
-        return new AlertDialog.Builder(this).setOnKeyListener(this::dialogMediaKey).setTitle("کیفیت تصویر")
+        return trackDialog(new AlertDialog.Builder(this).setOnKeyListener(this::dialogMediaKey).setTitle("کیفیت تصویر")
             .setItems(labels,(d,n)->{
                 automaticQuality=n==0;
                 profilePrefs.edit().putInt("preferred_height",n==0?0:heights.get(n-1)).apply();
                 if(n==0){
-                    PlaybackCandidate best=SmartQuality.atMost(SmartQuality.variants(candidates,currentCandidate,explicitProviderTrial),bandwidthEstimate>0?Math.min(ultimateNetMode()==2?720:1080,SmartQuality.ceiling(bandwidthEstimate)):720);
+                    PlaybackCandidate anchor=currentCandidate!=null?currentCandidate:candidates.get(0);
+                    PlaybackCandidate best=SmartQuality.atMost(SmartQuality.variants(candidates,anchor,explicitProviderTrial),bandwidthEstimate>0?Math.min(ultimateNetMode()==2?720:1080,SmartQuality.ceiling(bandwidthEstimate)):720);
                     if(best!=null)switchQualitySource(best);
                     getIntent().putExtra("ultimate_manual","");
                 }else switchQualitySource(byHeight.get(heights.get(n-1)));
-            }).show();
+            }).show());
     }
     private void updateTraffic(){
         if(trafficView==null)return;
@@ -560,9 +564,9 @@ public final class PlayerActivity extends Activity {
         }
         if(player.getPlaybackState()!=Player.STATE_READY||!player.isPlaying()){smartSession.resetClock();return;}
         smartSession.ready(now);
-        if(!introHandled&&canSeek()&&profilePrefs.getBoolean("auto_intro",false)){
+        if(!introHandled&&canSeek()&&!ultimateSeriesKey.isEmpty()&&profilePrefs.getBoolean("auto_intro",false)){
             long pos=player.getCurrentPosition();
-            long intro=new UltimateSkipStore(this).introEnd(ultimateSeriesKey);
+            long intro=skipStore!=null?skipStore.introEnd(ultimateSeriesKey):0;
             if(pos<=5000&&intro>=5000&&intro<player.getDuration()){
                 introHandled=true;player.seekTo(intro);toast("تیتراژ ثبت‌شده رد شد.");
             }else if(pos>5000)introHandled=true;
@@ -582,7 +586,8 @@ public final class PlayerActivity extends Activity {
         currentCandidate=c;streamUrl=c.url;pendingPosition=position;resumePlayWhenReady=playing;failoverSession.markTried(c.url);
         if(player!=null){
             java.util.Map<String,String> headers=new java.util.LinkedHashMap<>();
-            if(StreamDetector.isHttpsUrl(c.page)){Uri uri=Uri.parse(c.page);headers.put("Referer",uri.getScheme()+"://"+uri.getEncodedAuthority()+"/");}
+            String refPage=StreamDetector.isHttpsUrl(c.page)?c.page:pageUrl;
+            if(StreamDetector.isHttpsUrl(refPage)){Uri uri=Uri.parse(refPage);headers.put("Referer",uri.getScheme()+"://"+uri.getEncodedAuthority()+"/");}
             httpFactory.setDefaultRequestProperties(headers);player.setMediaItem(mediaItem(),position);player.prepare();player.setPlayWhenReady(playing);
         }else initPlayer();
         revealControls();
@@ -592,12 +597,12 @@ public final class PlayerActivity extends Activity {
         url.setSingleLine(true);
         url.setHint("https://example.com/subtitles.vtt");
         url.setPadding(dp(16), dp(16), dp(16), dp(16));
-        new AlertDialog.Builder(this).setOnKeyListener(this::dialogMediaKey).setTitle("زیرنویس مستقیم HTTPS (SRT / VTT)")
+        trackDialog(new AlertDialog.Builder(this).setOnKeyListener(this::dialogMediaKey).setTitle("زیرنویس مستقیم HTTPS (SRT / VTT)")
                 .setView(url).setNegativeButton("انصراف", null)
                 .setPositiveButton("افزودن", (d,n) -> {
                     String value = url.getText().toString().trim();
-                    if (!StreamDetector.isHttpsUrl(value)) {
-                        toast("آدرس HTTPS معتبر وارد کن."); return;
+                    if (!StreamDetector.isHttpsUrl(value) || !NetworkAddressPolicy.isPublicHost(Uri.parse(value).getHost())) {
+                        toast("آدرس عمومی و معتبر HTTPS وارد کن."); return;
                     }
                     String path = Uri.parse(value).getPath();
                     if (path == null || !(path.toLowerCase(Locale.ROOT).endsWith(".srt") ||
@@ -612,7 +617,7 @@ public final class PlayerActivity extends Activity {
                         player.prepare(); player.play();
                     }
                     toast("زیرنویس اضافه شد؛ از منوی زیرنویس انتخاب کن.");
-                }).show();
+                }).show());
     }
     private void revealControls() {
         if (controls == null) return;
@@ -631,8 +636,11 @@ public final class PlayerActivity extends Activity {
         if (recovery.pending() && duration<=0 && compatibleDuration>0) duration=compatibleDuration;
         long safeDuration=duration>0&&duration!=C.TIME_UNSET?duration:0;
         if(player.getPlaybackState()==Player.STATE_ENDED){library.complete(name,streamUrl,pageUrl,safeDuration);if(!ultimateKey.isEmpty())new UltimateProgressStore(this).saveForPage(ultimateKey,pageUrl==null?"":pageUrl,safeDuration,safeDuration,true);return;}
-        if(position<=0&&player.getPlaybackState()==Player.STATE_READY){library.removePlayback(streamUrl,pageUrl);return;}
-        library.savePlayback(name, streamUrl, pageUrl, Math.max(0, position), safeDuration);
+        if(position<=0){
+            if(player.getPlaybackState()==Player.STATE_READY)library.removePlayback(streamUrl,pageUrl);
+            return;
+        }
+        library.savePlayback(name, streamUrl, pageUrl, position, safeDuration);
         if(!ultimateKey.isEmpty())new UltimateProgressStore(this).saveForPage(ultimateKey,pageUrl==null?"":pageUrl,position,safeDuration,
             library.isComplete(position,safeDuration));
     }
@@ -698,6 +706,8 @@ public final class PlayerActivity extends Activity {
     private void dismissDialogs(){
         if(resumeDialog!=null){resumeDialog.dismiss();resumeDialog=null;}
         if(advancedDialog!=null){advancedDialog.dismiss();advancedDialog=null;}
+        if(activeDialog!=null){activeDialog.dismiss();activeDialog=null;}
+        if(nextDialog!=null){nextDialog.dismiss();nextDialog=null;}
     }
     @Override protected void onStop() {
         smartSession.resetClock();stopping=true;playbackGeneration++;switching=false;nextLoading=false;cancelNext();handler.removeCallbacks(cueTicker);cueQueue.clear();
@@ -728,12 +738,12 @@ public final class PlayerActivity extends Activity {
         if(key==KeyEvent.KEYCODE_MEDIA_STOP)dialog.dismiss();
         return dispatchKeyEvent(event);
     }
-    private AlertDialog subtitleSize(){return new AlertDialog.Builder(this).setOnKeyListener(this::dialogMediaKey).setTitle("اندازهٔ زیرنویس این پروفایل").setItems(new String[]{"کوچک","معمولی","بزرگ","خیلی بزرگ"},(d,i)->{float value=new float[]{.8f,1f,1.25f,1.5f}[i];profilePrefs.edit().putFloat("subtitle_size",value).apply();captions.setFractionalTextSize(.0533f*value);}).show();}
-    private AlertDialog subtitleDelay(){return new AlertDialog.Builder(this).setOnKeyListener(this::dialogMediaKey).setTitle("تأخیر مثبت؛ جلو انداختن پشتیبانی نمی‌شود").setItems(new String[]{"بدون تأخیر","نیم ثانیه","۱ ثانیه","۲ ثانیه","۳ ثانیه","۵ ثانیه"},(d,i)->{profilePrefs.edit().putInt("subtitle_delay",new int[]{0,500,1000,2000,3000,5000}[i]).apply();cueQueue.clear();captions.setCues(java.util.Collections.emptyList());}).show();}
-    private AlertDialog subtitlePosition(){return new AlertDialog.Builder(this).setOnKeyListener(this::dialogMediaKey)
+    private AlertDialog subtitleSize(){return trackDialog(new AlertDialog.Builder(this).setOnKeyListener(this::dialogMediaKey).setTitle("اندازهٔ زیرنویس این پروفایل").setItems(new String[]{"کوچک","معمولی","بزرگ","خیلی بزرگ"},(d,i)->{float value=new float[]{.8f,1f,1.25f,1.5f}[i];profilePrefs.edit().putFloat("subtitle_size",value).apply();captions.setFractionalTextSize(.0533f*value);}).show());}
+    private AlertDialog subtitleDelay(){return trackDialog(new AlertDialog.Builder(this).setOnKeyListener(this::dialogMediaKey).setTitle("تأخیر مثبت؛ جلو انداختن پشتیبانی نمی‌شود").setItems(new String[]{"بدون تأخیر","نیم ثانیه","۱ ثانیه","۲ ثانیه","۳ ثانیه","۵ ثانیه"},(d,i)->{profilePrefs.edit().putInt("subtitle_delay",new int[]{0,500,1000,2000,3000,5000}[i]).apply();cueQueue.clear();captions.setCues(java.util.Collections.emptyList());}).show());}
+    private AlertDialog subtitlePosition(){return trackDialog(new AlertDialog.Builder(this).setOnKeyListener(this::dialogMediaKey)
         .setTitle("موقعیت زیرنویس").setItems(new String[]{"پایین","معمولی","بالا"},(d,i)->{
             float value=new float[]{.05f,.14f,.26f}[i];profilePrefs.edit().putFloat("subtitle_position",value).apply();captions.setBottomPaddingFraction(value);
-        }).show();}
+        }).show());}
     private void applySubtitleStyle(int style){
         if(captions==null)return;
         if(style==0){captions.setApplyEmbeddedStyles(true);captions.setStyle(androidx.media3.ui.CaptionStyleCompat.DEFAULT);return;}
@@ -743,23 +753,23 @@ public final class PlayerActivity extends Activity {
         captions.setStyle(new androidx.media3.ui.CaptionStyleCompat(android.graphics.Color.WHITE,back,
             android.graphics.Color.TRANSPARENT,edge,android.graphics.Color.BLACK,null));
     }
-    private AlertDialog subtitleStyle(){return new AlertDialog.Builder(this).setOnKeyListener(this::dialogMediaKey)
+    private AlertDialog subtitleStyle(){return trackDialog(new AlertDialog.Builder(this).setOnKeyListener(this::dialogMediaKey)
         .setTitle("شکل زیرنویس").setItems(new String[]{"حالت اصلی فیلم","سفید با خط دور مشکی","سفید با زمینهٔ تیره"},(d,i)->{
             profilePrefs.edit().putInt("subtitle_style",i).apply();applySubtitleStyle(i);
-        }).show();}
+        }).show());}
     private void ultimateChoosePlayerSource(){
         if(candidates.isEmpty()){toast("منبع دیگری در این فیلم ثبت نشده است.");return;}
         String[] labels=new String[candidates.size()];
         for(int i=0;i<candidates.size();i++)labels[i]="منبع "+(i+1)+" · "+UltimateSourceChoice.quality(candidates.get(i).height)
              +(currentCandidate!=null&&currentCandidate.url.equals(candidates.get(i).url)?" ✓":"");
-        new AlertDialog.Builder(this).setOnKeyListener(this::dialogMediaKey)
+        trackDialog(new AlertDialog.Builder(this).setOnKeyListener(this::dialogMediaKey)
             .setTitle("انتخاب منبع پخش").setItems(labels,(d,n)->{
                 automaticQuality=false;switchQualitySource(candidates.get(n));
-            }).setNegativeButton("لغو",null).show();
+            }).setNegativeButton("لغو",null).show());
     }
     private void ultimateSkipIntro(){
         if(ultimateSeriesKey.isEmpty()||player==null){toast("این گزینه برای سریال‌هاست.");return;}
-        long destination=new UltimateSkipStore(this).introEnd(ultimateSeriesKey);
+        long destination=skipStore!=null?skipStore.introEnd(ultimateSeriesKey):0;
         if(destination>0&&canSeek()&&destination<player.getDuration()&&player.getCurrentPosition()<destination){
             player.seekTo(destination);revealControls();
         }else toast("ابتدا در انتهای تیتراژ شروع، نشانگر را ثبت کن.");
@@ -768,7 +778,7 @@ public final class PlayerActivity extends Activity {
         if(ultimateSeriesKey.isEmpty()||player==null||!canSeek()){toast("نشانگر معتبر در دسترس نیست.");return;}
         long current=player.getCurrentPosition();
         if(current<5000||current>900000){toast("زمان تیتراژ باید بین ۵ ثانیه و ۱۵ دقیقه باشد.");return;}
-        new UltimateSkipStore(this).setIntroEnd(ultimateSeriesKey,current);
+        if(skipStore!=null)skipStore.setIntroEnd(ultimateSeriesKey,current);
         toast("زمان پایان تیتراژ برای قسمت‌های این سریال ثبت شد.");
     }
     private String ultimateVerifiedFormat(){
@@ -796,10 +806,10 @@ public final class PlayerActivity extends Activity {
     private void ultimateBufferSettings(){
         String[] names={"خودکار (پیش‌فرض)","اینترنت متوسط · بافر بزرگ", "اینترنت ضعیف · بافر بیشتر و سقف 720p"};
         names[ultimateNetMode()]+=" ✓";
-        new AlertDialog.Builder(this).setOnKeyListener(this::dialogMediaKey)
+        trackDialog(new AlertDialog.Builder(this).setOnKeyListener(this::dialogMediaKey)
             .setTitle("حالت اینترنت و بافر")
             .setItems(names,(d,n)->{profilePrefs.edit().putInt("net_mode",n).apply();ultimateRebuildPlayer();})
-            .setNegativeButton("لغو",null).show();
+            .setNegativeButton("لغو",null).show());
     }
     private void ultimateRebuildPlayer(){
         if(player==null||stopping||isFinishing())return;
@@ -951,7 +961,8 @@ public final class PlayerActivity extends Activity {
         switching = true;
         stateView.setText("در حال دریافت لینک تازه برای همین کیفیت…");
         new UltimateDiagnostics(this).count("refresh");
-        pendingWork = verifier.submit(() -> {
+        if (verifier.isShutdown()) { switching = false; exhausted(reason); return; }
+        try { pendingWork = verifier.submit(() -> {
             FarsiPlexPlayback.Result response;
             try {
                 response = FarsiPlexRepository.refresh(expired);
@@ -977,7 +988,7 @@ public final class PlayerActivity extends Activity {
                     failover(reason);
                 }
             });
-        });
+        }); } catch (java.util.concurrent.RejectedExecutionException e) { switching = false; }
     }
 
     private void resumeAtCheckpoint(PlaybackCandidate next) {
@@ -1000,7 +1011,7 @@ public final class PlayerActivity extends Activity {
             }
             httpFactory.setDefaultRequestProperties(headers);
             getIntent().putExtra(EXTRA_URL,streamUrl).putExtra("candidates",CandidateCodec.encode(candidates))
-                    .putExtra("ultimate_manual",streamUrl);
+                    .putExtra("ultimate_manual",automaticQuality?"":streamUrl);
             cueQueue.clear();
             player.setMediaItem(mediaItem(),position);
         } else if (!player.isCurrentMediaItemLive()) {
@@ -1024,7 +1035,8 @@ public final class PlayerActivity extends Activity {
         final int generation = playbackGeneration;
         switching = true;
         stateView.setText("در حال بررسی منبع جایگزین…");
-        pendingWork = verifier.submit(() -> {
+        if (verifier.isShutdown()) { switching = false; exhausted(reason); return; }
+        try { pendingWork = verifier.submit(() -> {
             boolean provider = MediaProbe.providerMedia(next.url) && !FarsiPlexUrlPolicy.mediaType(next.page).isEmpty();
             MediaProbe.Result probe = MediaProbe.inspect(next.url,provider,8000);
             if (Thread.currentThread().isInterrupted()) return;
@@ -1040,7 +1052,7 @@ public final class PlayerActivity extends Activity {
                 new UltimateDiagnostics(this).count("fallback");
                 resumeAtCheckpoint(next);
             });
-        });
+        }); } catch (java.util.concurrent.RejectedExecutionException e) { switching = false; }
     }
 
     private void exhausted(SourceHealth.Failure failure){
@@ -1086,7 +1098,7 @@ public final class PlayerActivity extends Activity {
                 });
             }
         }
-        dialog.show();
+        trackDialog(dialog.show());
     }
     private void maybeNext(){
         if(stopping||switching||recovery.pending()||nextOffered||resumePrompt||nextEpisode==null||player==null||!profilePrefs.getBoolean("autoplay",true)||player.isCurrentMediaItemLive())return;

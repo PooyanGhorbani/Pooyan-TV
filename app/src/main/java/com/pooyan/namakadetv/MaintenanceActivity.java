@@ -26,19 +26,20 @@ public final class MaintenanceActivity extends Activity {
         add(l,"آپدیت قواعد منابع (بدون نصب APK)",()->{info("در حال بررسی تنظیمات عمومی منابع…");SourceRules.refresh(this,this::info);});
         add(l,"پشتیبان‌گیری / بازیابی خانواده",()->startActivity(new Intent(this,BackupActivity.class)));
         add(l,"بررسی سلامت ارتباط با منابع",this::checkSources);
-        add(l,"نمایش وضعیت حافظهٔ موقت",()->info("کش فایل‌های موقت برنامه: "+bytes(getCacheDir())/(1024*1024)+" مگابایت · پوسترها در حافظهٔ RAM محدودند."));
+        add(l,"نمایش وضعیت حافظهٔ موقت",()->{if(io.isShutdown())return;info("در حال محاسبهٔ حافظهٔ موقت…");try{io.execute(()->info("کش فایل‌های موقت برنامه: "+(bytes(getCacheDir())/(1024*1024))+" مگابایت · پوسترها در حافظهٔ RAM محدودند."));}catch(java.util.concurrent.RejectedExecutionException ignored){}});
         add(l,"پاک‌سازی حافظهٔ موقت",()->new AlertDialog.Builder(this).setTitle("حذف فایل‌های موقت؟")
             .setMessage("فقط فایل‌های APK موقت و کش داخلی پاک می‌شوند؛ پروفایل‌ها و تاریخچه حفظ می‌شوند.")
-            .setPositiveButton("پاک‌سازی",(d,w)->{deleteTree(new File(getCacheDir(),"updates"));CatalogImages.clearAllMemory();info("فایل آپدیت موقت و کش تصویری RAM پاک شد.");})
+            .setPositiveButton("پاک‌سازی",(d,w)->{CatalogImages.clearAllMemory();if(io.isShutdown())return;info("در حال پاک‌سازی حافظهٔ موقت…");try{io.execute(()->{deleteTree(new File(getCacheDir(),"updates"));info("فایل آپدیت موقت و کش تصویری RAM پاک شد.");});}catch(java.util.concurrent.RejectedExecutionException ignored){}})
             .setNegativeButton("لغو",null).show());
         add(l,"بازگشت",this::finish);
+        if(l.getChildCount()>2)l.getChildAt(2).requestFocus();
     }
     private void add(LinearLayout l,String title,Runnable action){Button b=new Button(this);b.setText(title);b.setOnClickListener(v->action.run());l.addView(b);}
     private void info(String text){runOnUiThread(()->{if(!isFinishing()&&!isDestroyed())status.setText(text);});}
     private static long bytes(File file){if(!file.exists())return 0;if(file.isFile())return file.length();long n=0;File[] children=file.listFiles();if(children!=null)for(File f:children)n+=bytes(f);return n;}
     private static void deleteTree(File file){if(file.isDirectory()){File[] children=file.listFiles();if(children!=null)for(File f:children)deleteTree(f);}if(file.exists())file.delete();}
-    private void checkSources(){info("در حال بررسی اتصال عمومی…");
-        io.execute(()->{
+    private void checkSources(){if(io.isShutdown())return;info("در حال بررسی اتصال عمومی…");
+        try{io.execute(()->{
             StringBuilder report=new StringBuilder();
             for(String raw:new String[]{"https://farsiplex.com/","https://namakadeh.com/"}){
                 HttpURLConnection c=null;try{
@@ -47,7 +48,7 @@ public final class MaintenanceActivity extends Activity {
                 }catch(Exception e){report.append(raw).append("  اتصال برقرار نشد\n");}finally{if(c!=null)c.disconnect();}
             }
             report.append("\n").append(SourceRules.summary(this));info(report.toString());
-        });
+        });}catch(java.util.concurrent.RejectedExecutionException ignored){}
     }
     @Override protected void onDestroy(){io.shutdownNow();super.onDestroy();}
 }

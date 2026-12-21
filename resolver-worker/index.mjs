@@ -1,5 +1,5 @@
 /**
- * Pooyan TV resolver (Cloudflare Worker) v0.9.0.
+ * Pooyan TV resolver (Cloudflare Worker) v0.9.9.
  *
  * It looks for a direct media URL that an AUTHORISED, configurable source publishes in explicit
  * HTML5 <video>/<source> markup on its public page. DeepSeek Search is only used to find
@@ -19,7 +19,7 @@ const MAX_HTML = 600_000;
 const MAX_BODY = 4096;
 const MIN_TOKEN = 24;
 const MAX_REDIRECTS = 2;
-const VERSION = '0.9.1';
+const VERSION = '0.9.9';
 
 // ---------------------------------------------------------------- small helpers
 function json(data, status = 200, extra = {}) {
@@ -76,7 +76,9 @@ async function fetchPublicHtml(url, source, sources, fetcher) {
     const response = await fetcher(current, { method: 'GET', redirect: 'manual', headers: { Accept: 'text/html', 'User-Agent': 'PooyanTV-Resolver/' + VERSION } });
     if (REDIRECT.has(response.status)) {
       if (response.body) await response.body.cancel();
-      const target = matchPage(new URL(response.headers.get('location') || '', current).toString(), sources);
+      const loc = (response.headers.get('location') || '').trim();
+      if (!loc) return null;
+      const target = matchPage(new URL(loc, current).toString(), sources);
       if (!target || target.source.id !== source.id) return null;
       current = target.url;
       continue;
@@ -126,7 +128,12 @@ async function checkMedia(url, source, env, fetcher) {
         if (!directMedia(current) || !mediaHostAllowed(current, source, env)) return "";
         const response = await fetcher(current, { method, redirect: 'manual', headers: method === 'GET' ? { Range: 'bytes=0-0' } : {} });
         if (response.body) await response.body.cancel();
-        if (REDIRECT.has(response.status)) { current = new URL(response.headers.get('location') || '', current).toString(); continue; }
+        if (REDIRECT.has(response.status)) {
+          const loc = (response.headers.get('location') || '').trim();
+          if (!loc) return "";
+          current = new URL(loc, current).toString();
+          continue;
+        }
         const type = (response.headers.get('content-type') || '').split(';')[0].trim();
         if ([200, 206].includes(response.status) && okType(type)) return current;
         if ([401, 402, 403].includes(response.status)) return "";

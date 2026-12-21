@@ -48,14 +48,16 @@ public final class NetworkGuard {
 
     public static void requirePublicHost(String host) throws IOException {
         if (!NetworkAddressPolicy.isPublicHost(host)) throw new SecurityException("Blocked non-public host");
-        String bare = host.startsWith("[") ? host.substring(1, host.length() - 1) : host;
+        String bare = host.trim().toLowerCase(java.util.Locale.ROOT);
+        if (bare.endsWith(".")) bare = bare.substring(0, bare.length() - 1);
+        if (bare.startsWith("[") && bare.endsWith("]")) bare = bare.substring(1, bare.length() - 1);
         if (bare.indexOf(':') >= 0) return;                           // literal already validated
         boolean numeric = true;
         for (int i = 0; i < bare.length(); i++) {
             char c = bare.charAt(i);
-            if (!(c == '.' || (c >= '0' && c <= '9') || c == 'x' || c == 'X' || (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F'))) { numeric = false; break; }
+            if (!(c == '.' || (c >= '0' && c <= '9') || c == 'x' || (c >= 'a' && c <= 'f'))) { numeric = false; break; }
         }
-        if (numeric && NetworkAddressPolicy.parseIpv4Loose(bare.toLowerCase(java.util.Locale.ROOT)) != null) return;
+        if (numeric && NetworkAddressPolicy.parseIpv4Loose(bare) != null) return;
         InetAddress[] addresses = resolver.resolve(bare);
         if (addresses == null || addresses.length == 0) throw new UnknownHostException(bare);
         for (InetAddress address : addresses)

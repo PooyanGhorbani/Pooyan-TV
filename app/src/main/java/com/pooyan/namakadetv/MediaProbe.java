@@ -57,8 +57,9 @@ public final class MediaProbe {
     static boolean providerMp4(String url) {
         if (!providerMedia(url)) return false;
         URI uri = URI.create(url.trim());
-        return uri.getRawPath().matches("/(?:movies|series)/[a-zA-Z0-9._/-]+\\.mp4")
-                && uri.getRawPath().equals(uri.normalize().getRawPath());
+        String rawPath = uri.getRawPath();
+        return rawPath != null && rawPath.matches("/(?:movies|series)/[a-zA-Z0-9._/-]+\\.mp4")
+                && rawPath.equals(uri.normalize().getRawPath());
     }
 
     public static Result inspect(String url) {
@@ -165,7 +166,9 @@ public final class MediaProbe {
                     && (bytes[2] & 255) == 0xdf && (bytes[3] & 255) == 0xa3)
                 return new Result(true, null);
         }
-        String text = new String(bytes, 0, n, StandardCharsets.UTF_8).trim();
+        String text = new String(bytes, 0, n, StandardCharsets.UTF_8);
+        if (text.startsWith("\uFEFF")) text = text.substring(1);
+        text = text.trim();
         boolean ok = text.startsWith("#EXTM3U") || text.contains("<MPD");
         return new Result(ok, ok ? null : SourceHealth.Failure.UNSUPPORTED);
     }

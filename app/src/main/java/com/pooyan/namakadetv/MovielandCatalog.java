@@ -44,8 +44,9 @@ final class MovielandCatalog {
     private static String poster(String raw) {
         try {
             URI u = URI.create(raw);
-            if (!"https".equals(u.getScheme()) || u.getPort() != -1 || u.getUserInfo() != null) return "";
-            URI canonical = URI.create("https://" + u.getHost() + u.getRawPath());
+            if (!"https".equalsIgnoreCase(u.getScheme()) || u.getHost() == null || u.getRawPath() == null
+                    || u.getPort() != -1 || u.getUserInfo() != null) return "";
+            URI canonical = URI.create("https://" + u.getHost().toLowerCase(java.util.Locale.ROOT) + u.getRawPath());
             return posterAllowed(canonical) ? canonical.toString() : "";
         } catch (RuntimeException e) { return ""; }
     }
@@ -84,9 +85,9 @@ final class MovielandCatalog {
         Element description = doc.selectFirst("[data-sentry-component=Description], [itemprop=description]");
         if (description != null) item.description = description.text();
         JSONObject metadata = publicMetadata(doc, item.kind);
-        item.description = metadata.optString("description", item.description);
-        item.year = metadata.optString("release_year", item.year);
-        String alias = metadata.optString("secondary_title");
+        item.description = nonEmpty(metadata, "description", item.description);
+        item.year = nonEmpty(metadata, "release_year", item.year);
+        String alias = nonEmpty(metadata, "secondary_title", "");
         if (!alias.isEmpty()) item.aliases.add(alias);
         if ("series".equals(item.kind)) {
             JSONArray seasons = metadata.optJSONArray("seasonsWithEpisodes");
@@ -135,6 +136,12 @@ final class MovielandCatalog {
             } catch (org.json.JSONException ignored) { }
         }
         return new JSONObject();
+    }
+
+    private static String nonEmpty(JSONObject obj, String key, String fallback) {
+        if (obj == null || obj.isNull(key)) return fallback;
+        String value = obj.optString(key, "").trim();
+        return value.isEmpty() ? fallback : value;
     }
 
     private static String meta(Document doc, String key) {

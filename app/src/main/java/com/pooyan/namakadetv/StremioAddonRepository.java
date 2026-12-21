@@ -29,6 +29,7 @@ public final class StremioAddonRepository {
     private static final int MAX_JSON = 950_000;
     private final Activity activity;
     private final ExecutorService io = Executors.newFixedThreadPool(2);
+    private volatile boolean closed;
 
     public StremioAddonRepository(Activity activity) { this.activity = activity; }
 
@@ -64,7 +65,7 @@ public final class StremioAddonRepository {
             c.setInstanceFollowRedirects(false);
             c.setConnectTimeout(6500);c.setReadTimeout(7000);
             c.setRequestProperty("Accept", "application/json");
-            c.setRequestProperty("User-Agent", "PooyanTV/0.8 (Android TV; public JSON addon client)");
+            c.setRequestProperty("User-Agent", "PooyanTV/0.9.9 (Android TV; public JSON addon client)");
             if (c.getResponseCode() != 200) throw new java.io.IOException("Addon response unavailable");
             String ct = c.getContentType();
             if (ct == null || !(ct.toLowerCase(java.util.Locale.ROOT).contains("json")
@@ -120,7 +121,8 @@ public final class StremioAddonRepository {
         item.country=obj.optString("country","").trim();
         item.ageRating=obj.optString("certification","").trim();
         org.json.JSONArray directors=obj.optJSONArray("director");
-        item.director=directors!=null&&directors.length()>0?directors.optString(0,""):obj.optString("director","");
+        if(directors!=null)item.director=directors.length()>0?directors.optString(0,""):"";
+        else item.director=obj.isNull("director")?"":obj.optString("director","");
         org.json.JSONArray actors=obj.optJSONArray("cast");
         if(actors!=null){StringBuilder cast=new StringBuilder();
             for(int i=0;i<Math.min(6,actors.length());i++){
@@ -198,8 +200,8 @@ public final class StremioAddonRepository {
     }
 
     private void runList(String kind,String query,FarsiPlexRepository.Result cb) {
-        if (!enabled()) { cb.receive(Collections.emptyList(),null);return; }
-        io.execute(()->{
+        if (closed || io.isShutdown() || !enabled()) { cb.receive(Collections.emptyList(),null);return; }
+        try{io.execute(()->{
             List<FarsiPlexTitle> found=new ArrayList<>();String error=null;
             try {
                 String manifest=configuredManifest(activity),base=AddonEndpointPolicy.base(manifest);
@@ -221,8 +223,9 @@ public final class StremioAddonRepository {
                 }
             } catch(Exception e){error="یکی از افزونه‌های انتخابی پاسخ نداد؛ نتایج دیگر حفظ شدند.";}
             List<FarsiPlexTitle> values=found;String msg=error;
-            activity.runOnUiThread(()->cb.receive(values,msg));
-        });
+            if(!closed&&!activity.isFinishing()&&!activity.isDestroyed())
+                activity.runOnUiThread(()->{if(!closed&&!activity.isFinishing()&&!activity.isDestroyed())cb.receive(values,msg);});
+        });}catch(java.util.concurrent.RejectedExecutionException ignored){}
     }
 
     public void list(String kind,int page,FarsiPlexRepository.Result callback) {
@@ -270,8 +273,8 @@ public final class StremioAddonRepository {
     }
 
     public void detail(FarsiPlexTitle item,FarsiPlexRepository.DetailResult cb) {
-        if(!supports(item)){cb.receive(item,"افزونهٔ این عنوان فعال نیست.");return;}
-        io.execute(()->{
+        if(closed||io.isShutdown()||!supports(item)){cb.receive(item,"افزونهٔ این عنوان فعال نیست.");return;}
+        try{io.execute(()->{
             FarsiPlexTitle full=item;String error=null;
             try {
                 String manifest=configuredManifest(activity),base=AddonEndpointPolicy.base(manifest),type=AddonEndpointPolicy.typeFor(manifest,item.url);
@@ -316,9 +319,10 @@ public final class StremioAddonRepository {
                 }
             }catch(Exception e){error="دریافت اطلاعات این افزونه ممکن نشد.";}
             FarsiPlexTitle ready=full;String msg=error;
-            activity.runOnUiThread(()->cb.receive(ready,msg));
-        });
+            if(!closed&&!activity.isFinishing()&&!activity.isDestroyed())
+                activity.runOnUiThread(()->{if(!closed&&!activity.isFinishing()&&!activity.isDestroyed())cb.receive(ready,msg);});
+        });}catch(java.util.concurrent.RejectedExecutionException ignored){}
     }
 
-    public void close() {io.shutdownNow();}
+    public void close() {closed=true;io.shutdownNow();}
 }

@@ -92,12 +92,12 @@ public final class NetworkAddressPolicy {
         }
         long result = 0;
         for (int i = 0; i < parts.length - 1; i++) {
-            if (values[i] > 255) return null;
+            if (values[i] < 0 || values[i] > 255) return null;
             result |= values[i] << (8 * (3 - i));
         }
         long last = values[parts.length - 1];
         long max = (1L << (8 * (4 - (parts.length - 1)))) - 1;
-        if (last > max) return null;
+        if (last < 0 || last > max) return null;
         result |= last;
         return new byte[]{(byte) (result >> 24), (byte) (result >> 16), (byte) (result >> 8), (byte) result};
     }
@@ -105,7 +105,14 @@ public final class NetworkAddressPolicy {
     private static Long number(String s) {
         if (s.isEmpty()) return null;
         try {
-            if (s.startsWith("0x")) return s.length() == 2 ? Long.valueOf(0) : Long.parseLong(s.substring(2), 16);
+            if (s.startsWith("0x")) {
+                if (s.length() == 2) return Long.valueOf(0);
+                for (int i = 2; i < s.length(); i++) {
+                    char c = s.charAt(i);
+                    if (!((c >= '0' && c <= '9') || (c >= 'a' && c <= 'f'))) return null;
+                }
+                return Long.parseLong(s.substring(2), 16);
+            }
             for (int i = 0; i < s.length(); i++) if (s.charAt(i) < '0' || s.charAt(i) > '9') return null;
             if (s.length() > 1 && s.startsWith("0")) {
                 for (int i = 0; i < s.length(); i++) if (s.charAt(i) > '7') return null;
@@ -158,6 +165,10 @@ public final class NetworkAddressPolicy {
                 list.add((n[2] << 8) | n[3]);
             } else {
                 if (item.length() > 4) return null;
+                for (int k = 0; k < item.length(); k++) {
+                    char c = item.charAt(k);
+                    if (!((c >= '0' && c <= '9') || (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F'))) return null;
+                }
                 try { list.add(Integer.parseInt(item, 16)); } catch (NumberFormatException e) { return null; }
             }
         }

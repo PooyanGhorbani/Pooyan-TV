@@ -14,7 +14,7 @@ public final class SourceHealth {
  public enum Failure{HTTP,TIMEOUT,PARSING,UNSUPPORTED,EXPIRED,ACCESS,DECODING,NETWORK,INCOMPATIBLE}
  private static final Map<String,Long> until=new LinkedHashMap<>();
  private static final Map<String,String> results=new LinkedHashMap<>();
- private static String label(String url){try{String host=java.net.URI.create(url).getHost();if(host==null)return "other";if(host.endsWith(".farsiplex.buzz")||host.equals("farsiplex.com"))return "FarsiPlex";if(host.endsWith(".namakade.tv")||host.equals("namakade.tv"))return "Namakade";return "other";}catch(Exception e){return "other";}}
+ static String label(String url){try{String host=java.net.URI.create(url).getHost();if(host==null)return "other";host=host.toLowerCase(Locale.ROOT);if(host.endsWith(".farsiplex.buzz")||host.equals("farsiplex.com")||host.equals("www.farsiplex.com"))return "FarsiPlex";if(host.equals("namakadeh.com")||host.equals("namakade.com")||host.equals("media.negahestan.com")||host.endsWith(".namakade.tv")||host.equals("namakade.tv"))return "Namakade";return "other";}catch(Exception e){return "other";}}
  public static synchronized void succeeded(String url){until.remove(url);results.put(label(url),"✓ پخش موفق");}
  public static synchronized String summary(){StringBuilder out=new StringBuilder("وضعیت آخرین پخش منابع در این اجرا");for(Map.Entry<String,String> e:results.entrySet())out.append("\n").append(e.getKey()).append(": ").append(e.getValue());return results.isEmpty()?out+" · هنوز آزمایش نشده":out.toString();}
  private static volatile int maxAttempts=3;

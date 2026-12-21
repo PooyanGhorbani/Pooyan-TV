@@ -31,6 +31,11 @@ export function createLimiter({ limit, windowMs, maxKeys = 4000 }) {
       hits.set(key, list);
       if (hits.size > maxKeys) {
         for (const [k, v] of hits) { if (!v.length || v[v.length - 1] <= cutoff) hits.delete(k); if (hits.size <= maxKeys * 0.8) break; }
+        while (hits.size > maxKeys) {
+          const oldest = hits.keys().next().value;
+          if (oldest === undefined) break;
+          hits.delete(oldest);
+        }
       }
       return { ok: true, retryAfter: 0 };
     },
@@ -86,7 +91,8 @@ export function createTtlCache(maxEntries = 300) {
       return hit.value;
     },
     set(key, value, ttlMs, now = Date.now()) {
-      if (map.size >= maxEntries) map.delete(map.keys().next().value);
+      if (map.has(key)) map.delete(key);
+      else if (map.size >= maxEntries) map.delete(map.keys().next().value);
       map.set(key, { value, expires: now + ttlMs });
     },
   };

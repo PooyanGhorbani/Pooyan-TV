@@ -16,13 +16,13 @@ import java.util.Locale;
 public final class UnifiedRepository {
  private boolean closed;private int searchGeneration, revision;private final Handler handler=new Handler(Looper.getMainLooper());
  private final FarsiPlexRepository main;private final NamakadeRepository alternate;private final StremioAddonRepository addon;private final ArchiveMoviesRepository archive;private final MovielandRepository movieland;
- private final Map<String,List<FarsiPlexTitle>> variants=new HashMap<>();
+ private final Map<String,List<FarsiPlexTitle>> variants=new LinkedHashMap<>();
  private final Map<String,Cache> cache=new LinkedHashMap<>();
  private final Map<String,Cache> detailIndex=new LinkedHashMap<>();
  private static final class Cache {long at=android.os.SystemClock.elapsedRealtime();List<FarsiPlexTitle> items;Cache(List<FarsiPlexTitle> items){this.items=new ArrayList<>(items);}}
  public UnifiedRepository(Activity activity){main=new FarsiPlexRepository(activity);alternate=new NamakadeRepository(activity);addon=new StremioAddonRepository(activity);archive=new ArchiveMoviesRepository(activity);movieland=new MovielandRepository(activity);}
  private boolean secondary(FarsiPlexTitle item){return !NamakadeCatalog.safeUrl(item.url).isEmpty();}
- private static final class Pending {int revision; boolean finalOnly;List<FarsiPlexTitle> first=new ArrayList<>(),second=new ArrayList<>(),third=new ArrayList<>(),foreign=new ArrayList<>(),movieland=new ArrayList<>();boolean one,two,three,four,five,finished;String e1,e2,e3,e4;}
+ private static final class Pending {int revision; boolean finalOnly;List<FarsiPlexTitle> first=new ArrayList<>(),second=new ArrayList<>(),third=new ArrayList<>(),foreign=new ArrayList<>(),movieland=new ArrayList<>();boolean one,two,three,four,five,finished;String e1,e2,e3,e4,e5;Runnable timeout;}
  private void deliver(Pending p,String key,FarsiPlexRepository.Result cb){
   if(closed||p.finished||p.revision!=revision)return;
   if(p.finalOnly&&!(p.one&&p.two&&p.three&&p.four&&p.five))return;
@@ -42,12 +42,19 @@ public final class UnifiedRepository {
   for(Map.Entry<String,List<FarsiPlexTitle>> pair:movielandVariants.entrySet())
    found.computeIfAbsent(pair.getKey(),k->new ArrayList<>()).addAll(pair.getValue());
   for(Map.Entry<String,List<FarsiPlexTitle>> group:found.entrySet()){
+   if(!variants.containsKey(group.getKey())&&variants.size()>=200)variants.remove(variants.keySet().iterator().next());
    List<FarsiPlexTitle> merged=variants.computeIfAbsent(group.getKey(),k->new ArrayList<>());
    for(FarsiPlexTitle v:group.getValue())if(merged.stream().noneMatch(old->old.url.equals(v.url)))merged.add(v);
   }
-  if(p.one&&p.two&&p.three&&p.four&&p.five){p.finished=true;if(!all.isEmpty()){
-   if(cache.size()>=8)cache.remove(cache.keySet().iterator().next());cache.put(key,new Cache(all));}}
-  cb.receive(all,all.isEmpty()?(p.e1!=null?p.e1:p.e2!=null?p.e2:p.e3!=null?p.e3:p.e4):null);
+  if(p.one&&p.two&&p.three&&p.four&&p.five){
+   p.finished=true;
+   if(p.timeout!=null){handler.removeCallbacks(p.timeout);p.timeout=null;}
+   if(!all.isEmpty()){
+    if(!cache.containsKey(key)&&cache.size()>=8)cache.remove(cache.keySet().iterator().next());
+    cache.put(key,new Cache(all));
+   }
+  }
+  cb.receive(all,all.isEmpty()?(p.e1!=null?p.e1:p.e2!=null?p.e2:p.e3!=null?p.e3:p.e4!=null?p.e4:p.e5):null);
  }
  private boolean cached(String key,FarsiPlexRepository.Result cb){Cache c=cache.get(key);if(c!=null&&ResultPolicy.fresh(android.os.SystemClock.elapsedRealtime(),c.at,120000)){cb.receive(new ArrayList<>(c.items),null);return true;}cache.remove(key);return false;}
  public void list(String kind,int page,FarsiPlexRepository.Result cb){
@@ -56,10 +63,11 @@ public final class UnifiedRepository {
   main.list(kind,page,(v,e)->{p.first=v;p.e1=e;p.one=true;deliver(p,key,cb);});
   alternate.list(kind,page,(v,e)->{p.second=v;p.e2=e;p.two=true;deliver(p,key,cb);});
   if(!p.three)addon.list(kind,page,(v,e)->{p.third=v;p.e3=e;p.three=true;deliver(p,key,cb);});
-  if(!p.five)movieland.list(kind,(v,e)->{p.movieland=v;p.five=true;deliver(p,key,cb);});
-  handler.postDelayed(()->{p.one=p.two=p.three=p.four=p.five=true;
+  if(!p.five)movieland.list(kind,(v,e)->{p.movieland=v;p.e5=e;p.five=true;deliver(p,key,cb);});
+  p.timeout=()->{p.one=p.two=p.three=p.four=p.five=true;
    if(p.e1==null)p.e1="مهلت دریافت بعضی فهرست‌ها تمام شد؛ دوباره تلاش کنید.";
-   deliver(p,key,cb);},20000);
+   deliver(p,key,cb);};
+  handler.postDelayed(p.timeout,20000);
  }
  public void search(String text,FarsiPlexRepository.Result cb){
   int token=++searchGeneration;String key="search:"+SearchPolicy.normalize(text);if(cached(key,cb))return;
@@ -77,15 +85,22 @@ public final class UnifiedRepository {
    p.first=combined;p.e1=e;p.one=true;deliver(p,key,guarded);});
   alternate.search(text,(v,e)->{p.second=v;p.e2=e;p.two=true;deliver(p,key,guarded);});
   if(!p.three)addon.search(text,(v,e)->{p.third=v;p.e3=e;p.three=true;deliver(p,key,guarded);});
-  if(!p.five)movieland.search(text,(v,e)->{p.movieland=v;p.five=true;deliver(p,key,guarded);});
-  handler.postDelayed(()->{p.one=p.two=p.three=p.four=p.five=true;
+  if(!p.five)movieland.search(text,(v,e)->{p.movieland=v;p.e5=e;p.five=true;deliver(p,key,guarded);});
+  p.timeout=()->{p.one=p.two=p.three=p.four=p.five=true;
    if(p.e1==null)p.e1="جست‌وجوی بعضی منابع پاسخ نداد؛ نتیجه‌های موجود نمایش داده می‌شوند.";
-   deliver(p,key,guarded);},20000);
+   deliver(p,key,guarded);};
+  handler.postDelayed(p.timeout,20000);
  }
  private void resolve(FarsiPlexTitle item,FarsiPlexRepository.DetailResult cb){if(!MovielandCatalog.kind(item.url).isEmpty())movieland.detail(item,cb);else if(archive.supports(item))archive.detail(item,cb);else if(addon.supports(item))addon.detail(item,cb);else if(secondary(item))alternate.detail(item,cb);else main.detail(item,cb);}
  public void detail(FarsiPlexTitle item,FarsiPlexRepository.DetailResult cb){
   final boolean[] done={false};final FarsiPlexTitle[] result={item};
-  handler.postDelayed(()->{if(!done[0]&&!closed){done[0]=true;if(result[0].publicStream.isEmpty()&&result[0].playbackError.isEmpty())result[0].playbackError="مهلت بررسی منابع تمام شد؛ بعداً دوباره تلاش کنید.";cb.receive(result[0],null);}},35000);
+  final Runnable[] timeout={null};
+  final FarsiPlexRepository.DetailResult finish=(val,err)->{
+   if(timeout[0]!=null)handler.removeCallbacks(timeout[0]);
+   cb.receive(val,err);
+  };
+  timeout[0]=()->{if(!done[0]&&!closed){done[0]=true;if(result[0].publicStream.isEmpty()&&result[0].playbackError.isEmpty())result[0].playbackError="مهلت بررسی منابع تمام شد؛ بعداً دوباره تلاش کنید.";cb.receive(result[0],null);}};
+  handler.postDelayed(timeout[0],35000);
   resolve(item,(value,error)->{
    if(closed||done[0])return;result[0]=value==null?item:value;remember(result[0]);addCandidate(result[0],result[0]);
    List<FarsiPlexTitle> options=new ArrayList<>(item.alternatePages);
@@ -93,11 +108,11 @@ public final class UnifiedRepository {
    if(options.isEmpty()){
     if(result[0].publicStream.isEmpty()&&result[0].trialStreams.isEmpty()&&"movie".equals(item.kind)&&(!UltimateIdentity.trustedId(result[0]).isEmpty()||!result[0].year.isEmpty())
         &&(secondary(item)||"movie".equals(FarsiPlexUrlPolicy.mediaType(item.url)))){
-     searchOtherMovie(result[0],done,cb,error);return;
+     searchOtherMovie(result[0],done,finish,error);return;
     }
-    done[0]=true;cb.receive(result[0],result[0].publicStream.isEmpty()?error:null);return;
+    done[0]=true;finish.receive(result[0],result[0].publicStream.isEmpty()?error:null);return;
    }
-   collect(result[0],options,0,done,cb);
+   collect(result[0],options,0,done,finish);
   });
  }
  private void searchOtherMovie(FarsiPlexTitle owner,boolean[] done,FarsiPlexRepository.DetailResult cb,String error){
@@ -124,7 +139,7 @@ public final class UnifiedRepository {
  private void remember(FarsiPlexTitle value){
   if(archive.supports(value))return;
   FarsiPlexTitle meta=new FarsiPlexTitle(value.url,value.kind,value.name);meta.year=value.year;meta.poster=value.poster;meta.genre=value.genre;meta.aliases.addAll(value.aliases);meta.stableId=value.stableId;meta.rating=value.rating;meta.ageRating=value.ageRating;
-  if(detailIndex.size()>=200)detailIndex.remove(detailIndex.keySet().iterator().next());detailIndex.put(meta.url,new Cache(Arrays.asList(meta)));
+  if(!detailIndex.containsKey(meta.url)&&detailIndex.size()>=200)detailIndex.remove(detailIndex.keySet().iterator().next());detailIndex.put(meta.url,new Cache(Arrays.asList(meta)));
  }
  private void addCandidate(FarsiPlexTitle owner,FarsiPlexTitle resolved){
   if(resolved==null)return;
@@ -133,7 +148,6 @@ public final class UnifiedRepository {
   if(owner.publicStream.isEmpty())owner.publicStream=resolved.publicStream;
   for(PlaybackCandidate c:owner.candidates)if(c.url.equals(resolved.publicStream))return;
   owner.candidates.add(new PlaybackCandidate(resolved.publicStream,resolved.url,0,true));
-  if(owner.publicStream.isEmpty())owner.publicStream=resolved.publicStream;
  }
  private void collect(FarsiPlexTitle owner,List<FarsiPlexTitle> options,int n,boolean[] done,FarsiPlexRepository.DetailResult cb){
   if(done[0]||closed)return;if(n>=Math.min(options.size(),2)){done[0]=true;cb.receive(owner,null);return;}
@@ -146,6 +160,7 @@ public final class UnifiedRepository {
      if(matches.size()==1&&!matches.get(0).url.equals(ep.url)){
       FarsiPlexTitle candidate=matches.get(0);
       if(ep.alternatePages.stream().noneMatch(v->v.url.equals(candidate.url)))ep.alternatePages.add(candidate);
+      if(!variants.containsKey(ep.url)&&variants.size()>=200)variants.remove(variants.keySet().iterator().next());
       variants.put(ep.url,new ArrayList<>(ep.alternatePages));
      }
     }

@@ -33,9 +33,8 @@ import java.util.concurrent.Executors;
 public final class UpdaterActivity extends Activity {
     private static final int API_LIMIT = 400000;
     private static final int PICK_APK = 8841;
-    private static final java.util.Set<String> prompted =
-            java.util.Collections.synchronizedSet(new java.util.HashSet<>());
     private final ExecutorService io = Executors.newSingleThreadExecutor();
+    private static final android.os.Handler MAIN = new android.os.Handler(android.os.Looper.getMainLooper());
     /** One shared daemon thread for the start-up update check (no thread per MainActivity.onCreate). */
     private static final ExecutorService STARTUP = Executors.newSingleThreadExecutor(r -> {
         Thread t = new Thread(r, "pooyan-update-startup");
@@ -47,8 +46,9 @@ public final class UpdaterActivity extends Activity {
     private volatile boolean busy;
     private File pendingInstall;
 
-    private static final class Release {
+    static final class Release {
         String tag, url, sha, name, notes;
+        boolean ready;
     }
 
     private static boolean stablePackage(String name) {
@@ -114,16 +114,36 @@ public final class UpdaterActivity extends Activity {
         layout.addView(close);
         check.requestFocus();
         cleanupStaleApk();
+        if (saved == null && getIntent().hasExtra("verified_sha")) {
+            Release cached = new Release();
+            cached.sha = getIntent().getStringExtra("verified_sha");
+            cached.tag = getIntent().getStringExtra("verified_tag");
+            setBusy(true);
+            show("بررسی نهایی فایل به‌روزرسانی…");
+            io.execute(() -> {
+                try {
+                    File file = cachedFile(this, cached);
+                    verifyCached(this, file, cached);
+                    runOnUiThread(() -> {
+                        if (!isFinishing() && !isDestroyed() && hasWindowFocus()) install(file);
+                        else showReady(file, cached.tag, cached.sha);
+                    });
+                } catch (Exception e) {
+                    show("فایل آماده نیست. بررسی آپدیت را دوباره بزنید.");
+                } finally { setBusy(false); }
+            });
+        } else if (saved == null && getIntent().getBooleanExtra("auto_download_update", false)) checkNow(true);
     }
 
     /** Remove expired cached installer; never erase application settings or watch history. */
     private void cleanupStaleApk() {
-        io.execute(() -> {
+        if (io.isShutdown()) return;
+        try { io.execute(() -> {
             try {
                 File apk = new File(new File(getCacheDir(), "updates"), "pooyan-verified.apk");
                 if (apk.isFile() && System.currentTimeMillis() - apk.lastModified() > 3600000L) apk.delete();
             } catch (Exception ignored) { }
-        });
+        }); } catch (java.util.concurrent.RejectedExecutionException ignored) { }
     }
 
     private void show(String message) {
@@ -134,6 +154,7 @@ public final class UpdaterActivity extends Activity {
     private void setBusy(boolean value) {
         busy = value;
         runOnUiThread(() -> {
+            if (isFinishing() || isDestroyed()) return;
             if (check != null) check.setEnabled(!value);
             if (choose != null) choose.setEnabled(!value);
         });
@@ -163,7 +184,7 @@ public final class UpdaterActivity extends Activity {
             int response = c.getResponseCode();
             if (response == 301 || response == 302 || response == 303 || response == 307 || response == 308) {
                 String location = c.getHeaderField("Location");
-                if (location == null) { c.disconnect(); throw new IllegalStateException("هدایت ناقص GitHub"); }
+                if (location == null || location.trim().isEmpty()) { c.disconnect(); throw new IllegalStateException("هدایت ناقص GitHub"); }
                 current = new URL(new URL(current), location).toString();
                 c.disconnect();
                 continue;
@@ -189,7 +210,7 @@ public final class UpdaterActivity extends Activity {
 
     /** Separate signed channels; stable naming remains compatible with old clients. */
     private static Release select(JSONArray releases, String installedVersion, boolean previewChannel) { return select(releases,installedVersion,previewChannel,false); }
-    private static Release select(JSONArray releases,String installedVersion,boolean previewChannel,boolean cinema) {
+    static Release select(JSONArray releases,String installedVersion,boolean previewChannel,boolean cinema) {
         Release best = null;
         for (int i = 0; i < Math.min(40, releases.length()); i++) {
             JSONObject r = releases.optJSONObject(i);
@@ -232,6 +253,14 @@ public final class UpdaterActivity extends Activity {
                 app.getSharedPreferences("pooyan_updates", android.content.Context.MODE_PRIVATE).edit()
                         .putLong("last_successful_check", System.currentTimeMillis()).apply();
                 Release latest = select(releases, BuildConfig.VERSION_NAME, previewPackage(packageName)||cinemaPackage(packageName),cinemaPackage(packageName));
+                if (latest != null && stablePackage(packageName)) {
+                    try {
+                        prepare(app, latest);
+                        latest.ready = true;
+                    } catch (Exception ignored) {
+                        // Leave the manual retry path available on network or validation failure.
+                    }
+                }
                 Activity current = ref.get();
                 if (latest != null && current != null) current.runOnUiThread(() -> notifyWhenForeground(ref, latest, 0));
             } catch (Exception e) {
@@ -246,29 +275,34 @@ public final class UpdaterActivity extends Activity {
         Activity activity = ref.get();
         if (activity == null || activity.isFinishing() || activity.isDestroyed()) return;
         if (!activity.hasWindowFocus()) {
-            if (attempt < 180) new android.os.Handler(android.os.Looper.getMainLooper()).postDelayed(
+            if (attempt < 180) MAIN.postDelayed(
                     () -> notifyWhenForeground(ref, release, attempt + 1), 2000);
             return;
         }
-        if (!prompted.add(release.tag)) return;
+        Intent update = new Intent(activity, UpdaterActivity.class);
+        if (release.ready) update.putExtra("verified_sha", release.sha).putExtra("verified_tag", release.tag);
+        else update.putExtra("auto_download_update", true);
         new AlertDialog.Builder(activity)
                 .setTitle("آپدیت جدید Pooyan TV")
-                .setMessage("نسخهٔ " + release.tag + " برای همین کانال منتشر شده. نصب فقط با امضا و شناسهٔ سازگار انجام می‌شود.")
+                .setMessage(release.ready ? "نسخهٔ " + release.tag + " دانلود و تأیید شد. نصب شود؟" : "نسخهٔ " + release.tag + " برای همین کانال منتشر شده. نصب فقط با امضا و شناسهٔ سازگار انجام می‌شود.")
                 .setNegativeButton("بعداً", null)
-                .setPositiveButton("مدیریت آپدیت", (d, which) ->
-                        activity.startActivity(new Intent(activity, UpdaterActivity.class)))
+                .setPositiveButton(release.ready ? "نصب" : "دانلود و آپدیت", (d, which) ->
+                        activity.startActivity(update))
                 .show();
     }
 
-    private void checkNow() {
-        if (busy) return;
+    private void checkNow() { checkNow(false); }
+
+    private void checkNow(boolean autoDownload) {
+        if (busy || io.isShutdown()) return;
         setBusy(true);
         show("در حال بررسی انتشارهای رسمی GitHub…");
-        io.execute(() -> {
+        try { io.execute(() -> {
             try {
                 if (!supportedChannel(getPackageName())) {
                     show("این APK آزمایشی قدیمی کانال انتشار خودکار ندارد. "
                             + "از گزینهٔ انتخاب APK سازگار از حافظه استفاده کن.");
+                    setBusy(false);
                     return;
                 }
                 Release release = select(fetchReleases(), BuildConfig.VERSION_NAME,
@@ -278,26 +312,29 @@ public final class UpdaterActivity extends Activity {
                 if (release == null) {
                     show("نسخهٔ جدیدتری در کانال فعلی با APK و SHA-256 معتبر پیدا نشد. "
                             + "برای نصب APK سازگار از حافظه یا USB، دکمهٔ انتخاب فایل را بزن.");
+                    setBusy(false);
                     return;
                 }
                 runOnUiThread(() -> {
                     if (isFinishing() || isDestroyed()) return;
+                    if (autoDownload) { setBusy(false); download(release); return; }
                     String notes = release.notes == null ? "" : release.notes;
                     new AlertDialog.Builder(this)
                             .setTitle("نسخهٔ " + release.tag + " در GitHub")
                             .setMessage("تغییرات:\n" + notes.substring(0, Math.min(650, notes.length()))
                                     + "\n\nاگر امضا و شناسهٔ بسته یکسان باشند، Android آپدیت را بدون حذف داده‌ها نصب می‌کند.")
                             .setNegativeButton("بعداً", null)
-                            .setPositiveButton("دانلود و آپدیت", (dialog, which) -> download(release))
+                            .setPositiveButton(release.ready ? "نصب" : "دانلود و آپدیت", (dialog, which) -> download(release))
                             .show();
                 });
             } catch (Exception e) {
+                setBusy(false);
                 show("خطای بررسی آپدیت: " + e.getMessage()
                         + "\nاتصال GitHub را بررسی کن یا از فایل APK سازگار استفاده کن.");
             } finally {
-                setBusy(false);
+                if (!autoDownload) setBusy(false);
             }
-        });
+        }); } catch (java.util.concurrent.RejectedExecutionException e) { setBusy(false); }
     }
 
     private File updateFile() throws Exception {
@@ -329,46 +366,90 @@ public final class UpdaterActivity extends Activity {
         });
     }
 
+    private static File cachedFile(android.content.Context context, Release release) {
+        if (UpdatePolicy.sha256(release.sha).isEmpty() || !UpdatePolicy.newer(release.tag, BuildConfig.VERSION_NAME))
+            throw new SecurityException("Invalid update");
+        return new File(new File(context.getCacheDir(), "updates"), "auto-" + release.sha + ".apk");
+    }
+
+    static void verifyCached(android.content.Context context, File apk, Release release) throws Exception {
+        if (!apk.isFile() || apk.length() <= 0 || apk.length() > UpdatePolicy.MAX_APK_BYTES)
+            throw new SecurityException("Invalid size");
+        MessageDigest sha = MessageDigest.getInstance("SHA-256");
+        try (InputStream in = new java.io.FileInputStream(apk)) {
+            byte[] buf = new byte[32768];
+            int n;
+            while ((n = in.read(buf)) != -1) sha.update(buf, 0, n);
+        }
+        if (!release.sha.equals(hex(sha.digest()))) throw new SecurityException("Invalid digest");
+        validatePackage(context, apk, release.tag);
+    }
+
+    // Only the single-threaded startup executor writes auto-* files.
+    private static void prepare(android.content.Context context, Release release) throws Exception {
+        File target = cachedFile(context, release);
+        File dir = target.getParentFile();
+        if (dir == null || (!dir.isDirectory() && !dir.mkdirs())) throw new java.io.IOException();
+        File[] entries = dir.listFiles();
+        if (entries != null) for (File old : entries)
+            if (old.getName().startsWith("auto-") && !old.equals(target)) old.delete();
+        if (target.exists()) {
+            try { verifyCached(context, target, release); return; }
+            catch (Exception invalid) { if (!target.delete()) throw invalid; }
+        }
+        File tmp = File.createTempFile("auto-", ".apk", dir);
+        try {
+            transfer(context, release, tmp, null);
+            if (!tmp.renameTo(target)) throw new java.io.IOException();
+        } finally { tmp.delete(); }
+    }
+
+    private static void transfer(android.content.Context context, Release release, File apk,
+                                 UpdaterActivity progress) throws Exception {
+        HttpURLConnection c = connection(release.url);
+        MessageDigest sha = MessageDigest.getInstance("SHA-256");
+        long size = 0;
+        try (InputStream in = c.getInputStream(); FileOutputStream out = new FileOutputStream(apk)) {
+            long contentLength = Build.VERSION.SDK_INT >= 24
+                    ? c.getContentLengthLong() : c.getContentLength();
+            if (contentLength > UpdatePolicy.MAX_APK_BYTES)
+                throw new IllegalStateException("حجم APK بیش از حد مجاز است");
+            byte[] bytes = new byte[32768];
+            int n;
+            long reported = 0;
+            while ((n = in.read(bytes)) != -1) {
+                size += n;
+                if (size > UpdatePolicy.MAX_APK_BYTES) throw new IllegalStateException("APK بیش از حد بزرگ است");
+                out.write(bytes, 0, n);
+                sha.update(bytes, 0, n);
+                if (progress != null && size - reported > 2L * 1024 * 1024) {
+                    reported = size;
+                    progress.show("دانلود: " + (size / (1024 * 1024)) + " مگابایت");
+                }
+            }
+        } finally { c.disconnect(); }
+        if (size == 0) throw new IllegalStateException("فایل APK خالی بود");
+        String digest = hex(sha.digest());
+        if (!digest.equals(release.sha)) throw new SecurityException("SHA-256 فایل با GitHub مطابقت ندارد");
+        validatePackage(context, apk, release.tag);
+    }
+
     private void download(Release release) {
-        if (busy) return;
+        if (busy || io.isShutdown()) return;
         setBusy(true);
         show("در حال دانلود " + release.tag + "…");
-        io.execute(() -> {
+        try { io.execute(() -> {
             File apk = null;
             try {
                 apk = updateFile();
-                HttpURLConnection c = connection(release.url);
-                MessageDigest sha = MessageDigest.getInstance("SHA-256");
-                long size = 0;
-                try (InputStream in = c.getInputStream(); FileOutputStream out = new FileOutputStream(apk)) {
-                    long contentLength = Build.VERSION.SDK_INT >= 24
-                            ? c.getContentLengthLong() : c.getContentLength();
-                    if (contentLength > UpdatePolicy.MAX_APK_BYTES)
-                        throw new IllegalStateException("حجم APK بیش از حد مجاز است");
-                    byte[] bytes = new byte[32768];
-                    int n;
-                    long reported = 0;
-                    while ((n = in.read(bytes)) != -1) {
-                        size += n;
-                        if (size > UpdatePolicy.MAX_APK_BYTES) throw new IllegalStateException("APK بیش از حد بزرگ است");
-                        out.write(bytes, 0, n);
-                        sha.update(bytes, 0, n);
-                        if (size - reported > 2L * 1024 * 1024) {
-                            reported = size;
-                            show("دانلود: " + (size / (1024 * 1024)) + " مگابایت");
-                        }
-                    }
-                } finally { c.disconnect(); }
-                if (size == 0) throw new IllegalStateException("فایل APK خالی بود");
-                String digest = hex(sha.digest());
-                if (!digest.equals(release.sha)) throw new SecurityException("SHA-256 فایل با GitHub مطابقت ندارد");
-                validatePackage(apk);
+                transfer(this, release, apk, this);
+                String digest = release.sha;
                 showReady(apk, "نسخهٔ " + release.tag + " از GitHub", digest);
             } catch (Exception e) {
                 if (apk != null) apk.delete();
                 show("آپدیت انجام نشد: " + e.getMessage());
             } finally { setBusy(false); }
-        });
+        }); } catch (java.util.concurrent.RejectedExecutionException e) { setBusy(false); }
     }
 
     private void pickLocalApk() {
@@ -385,11 +466,11 @@ public final class UpdaterActivity extends Activity {
 
     @Override protected void onActivityResult(int request, int result, Intent data) {
         super.onActivityResult(request, result, data);
-        if (request != PICK_APK || result != RESULT_OK || data == null || data.getData() == null || busy) return;
+        if (request != PICK_APK || result != RESULT_OK || data == null || data.getData() == null || busy || io.isShutdown()) return;
         Uri uri = data.getData();
         setBusy(true);
         show("در حال بررسی فایل APK انتخابی…");
-        io.execute(() -> {
+        try { io.execute(() -> {
             File apk = null;
             try {
                 apk = updateFile();
@@ -414,17 +495,22 @@ public final class UpdaterActivity extends Activity {
                 if (apk != null) apk.delete();
                 show("APK انتخابی قابل آپدیت نیست: " + e.getMessage());
             } finally { setBusy(false); }
-        });
+        }); } catch (java.util.concurrent.RejectedExecutionException e) { setBusy(false); }
     }
 
     /** Fail closed: no downgrade, cross-package overwrite or mismatched certificate. */
     private void validatePackage(File apk) throws Exception {
-        PackageManager pm = getPackageManager();
+        validatePackage(this, apk, null);
+    }
+
+    private static void validatePackage(android.content.Context context, File apk, String tag) throws Exception {
+        PackageManager pm = context.getPackageManager();
         int flags = Build.VERSION.SDK_INT >= 28 ? PackageManager.GET_SIGNING_CERTIFICATES : PackageManager.GET_SIGNATURES;
         PackageInfo next = pm.getPackageArchiveInfo(apk.getAbsolutePath(), flags);
-        PackageInfo current = pm.getPackageInfo(getPackageName(), flags);
-        if (next == null || !getPackageName().equals(next.packageName))
+        PackageInfo current = pm.getPackageInfo(context.getPackageName(), flags);
+        if (next == null || !context.getPackageName().equals(next.packageName))
             throw new SecurityException("شناسهٔ APK با نسخهٔ نصب‌شده یکسان نیست");
+        if (tag != null && !tag.equals("v" + next.versionName)) throw new SecurityException("نسخه با برچسب انتشار مطابقت ندارد");
         long newCode = Build.VERSION.SDK_INT >= 28 ? next.getLongVersionCode() : next.versionCode;
         long oldCode = Build.VERSION.SDK_INT >= 28 ? current.getLongVersionCode() : current.versionCode;
         if (newCode <= oldCode) throw new SecurityException("نسخهٔ انتخابی جدیدتر از نسخهٔ نصب‌شده نیست");
@@ -434,9 +520,13 @@ public final class UpdaterActivity extends Activity {
         Signature[] b = Build.VERSION.SDK_INT >= 28 ? next.signingInfo.getApkContentsSigners() : next.signatures;
         if (a == null || b == null || a.length == 0 || a.length != b.length)
             throw new SecurityException("امضای APK قابل تطبیق نیست");
-        for (int i = 0; i < a.length; i++)
-            if (!Arrays.equals(a[i].toByteArray(), b[i].toByteArray()))
-                throw new SecurityException("کلید امضای APK با برنامهٔ نصب‌شده متفاوت است");
+        java.util.Set<String> expected = new java.util.HashSet<>();
+        java.util.Set<String> actual = new java.util.HashSet<>();
+        MessageDigest certDigest = MessageDigest.getInstance("SHA-256");
+        for (Signature s : a) expected.add(hex(certDigest.digest(s.toByteArray())));
+        for (Signature s : b) actual.add(hex(certDigest.digest(s.toByteArray())));
+        if (expected.size() != a.length || !expected.equals(actual))
+            throw new SecurityException("کلید امضای APK با برنامهٔ نصب‌شده متفاوت است");
     }
 
     private void install(File apk) {

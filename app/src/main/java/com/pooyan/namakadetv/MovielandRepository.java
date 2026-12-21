@@ -42,8 +42,8 @@ final class MovielandRepository {
     }
 
     private void load(String path, String query, FarsiPlexRepository.Result cb) {
-        if (closed || !enabled()) { cb.receive(Collections.emptyList(), null); return; }
-        io.execute(() -> {
+        if (closed || io.isShutdown() || !enabled()) { cb.receive(Collections.emptyList(), null); return; }
+        try { io.execute(() -> {
             List<FarsiPlexTitle> items = new ArrayList<>();
             boolean failed = false;
             for (String route : "/".equals(path) ? new String[]{"/", "/movies", "/series"} : new String[]{path}) {
@@ -55,15 +55,15 @@ final class MovielandRepository {
                 } catch (IOException | RuntimeException e) { failed = true; }
             }
             final String error = failed && items.isEmpty() ? "دریافت بخشی از کاتالوگ ممکن نبود." : null;
-            activity.runOnUiThread(() -> {
-                if (!closed) cb.receive(enabled() ? items : Collections.emptyList(), enabled() ? error : null);
+            if (!closed && !activity.isFinishing() && !activity.isDestroyed()) activity.runOnUiThread(() -> {
+                if (!closed && !activity.isFinishing() && !activity.isDestroyed()) cb.receive(enabled() ? items : Collections.emptyList(), enabled() ? error : null);
             });
-        });
+        }); } catch (java.util.concurrent.RejectedExecutionException ignored) {}
     }
 
     void detail(FarsiPlexTitle item, FarsiPlexRepository.DetailResult cb) {
-        if (closed || !enabled()) { cb.receive(item, "کاتالوگ آزمایشی غیرفعال است."); return; }
-        io.execute(() -> {
+        if (closed || io.isShutdown() || !enabled()) { cb.receive(item, "کاتالوگ آزمایشی غیرفعال است."); return; }
+        try { io.execute(() -> {
             FarsiPlexTitle result;
             String error = null;
             try {
@@ -76,10 +76,10 @@ final class MovielandRepository {
             }
             FarsiPlexTitle value = result;
             String failure = error;
-            activity.runOnUiThread(() -> {
-                if (!closed) cb.receive(enabled() ? value : item, enabled() ? failure : "کاتالوگ آزمایشی غیرفعال است.");
+            if (!closed && !activity.isFinishing() && !activity.isDestroyed()) activity.runOnUiThread(() -> {
+                if (!closed && !activity.isFinishing() && !activity.isDestroyed()) cb.receive(enabled() ? value : item, enabled() ? failure : "کاتالوگ آزمایشی غیرفعال است.");
             });
-        });
+        }); } catch (java.util.concurrent.RejectedExecutionException ignored) {}
     }
 
     void close() { closed = true; io.shutdownNow(); }

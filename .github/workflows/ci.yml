@@ -54,35 +54,16 @@ jobs:
           yes | sdkmanager --licenses > /dev/null || true
           sdkmanager 'platforms;android-35' 'build-tools;35.0.0'
       - uses: gradle/actions/setup-gradle@v4        # uses the pinned Gradle Wrapper (8.9)
-      - name: Restore optional persistent preview signing key
-        id: key
-        shell: bash
-        env:
-          PREVIEW_KEYSTORE_BASE64: ${{ secrets.POOYAN_PREVIEW_KEYSTORE_BASE64 }}
-        run: |
-          set -euo pipefail
-          if [ -n "$PREVIEW_KEYSTORE_BASE64" ]; then
-            printf '%s' "$PREVIEW_KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/pooyan-preview.jks"
-            echo "POOYAN_PREVIEW_SIGNING_STORE_FILE=$RUNNER_TEMP/pooyan-preview.jks" >> "$GITHUB_ENV"
-            echo "persistent=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "persistent=false" >> "$GITHUB_OUTPUT"
-            echo '::warning::No persistent preview key: this APK cannot upgrade an installed preview in place.'
-          fi
       - name: JVM unit tests (incl. Robolectric D-pad / focus tests)
         env:
-          POOYAN_PLAYER_CHECK: ${{ github.ref == 'refs/heads/fix/pooyan-tv-0.9.8-cinema' && github.event_name == 'push' && '1' || '0' }}
+          POOYAN_PLAYER_CHECK: ${{ github.ref == 'refs/heads/fix/pooyan-tv-0.9.9-ota' && github.event_name == 'push' && '1' || '0' }}
         run: ./gradlew --no-daemon --stacktrace testDebugUnitTest
       - name: Show public playback diagnostic without media URLs
-        if: github.ref == 'refs/heads/fix/pooyan-tv-0.9.8-cinema' && github.event_name == 'push'
+        if: github.ref == 'refs/heads/fix/pooyan-tv-0.9.9-ota' && github.event_name == 'push'
         run: grep -E '(episode |movie |catalog )' app/build/test-results/testDebugUnitTest/*LivePlayerShapeTest.xml || true
       - name: Android lint
         run: ./gradlew --no-daemon --stacktrace lintDebug
       - name: Assemble debug APK
-        env:
-          POOYAN_PREVIEW_KEYSTORE_PASSWORD: ${{ secrets.POOYAN_PREVIEW_KEYSTORE_PASSWORD }}
-          POOYAN_PREVIEW_KEY_ALIAS: ${{ secrets.POOYAN_PREVIEW_KEY_ALIAS }}
-          POOYAN_PREVIEW_KEY_PASSWORD: ${{ secrets.POOYAN_PREVIEW_KEY_PASSWORD }}
         run: ./gradlew --no-daemon --stacktrace assembleDebug assembleDebugAndroidTest
       - name: Verify APK identity and checksum
         shell: bash
@@ -98,35 +79,17 @@ jobs:
           mkdir -p dist
           cp "$apk" "dist/Pooyan-TV-v$name-preview.apk"
           (cd dist && sha256sum "Pooyan-TV-v$name-preview.apk" > SHA256SUMS.txt && cat SHA256SUMS.txt)
-      - name: Assemble and verify the separate playback test install
-        if: github.ref == 'refs/heads/fix/pooyan-tv-0.9.8-cinema'
-        shell: bash
+      - name: Build unsigned stable APK for offline signing
         run: |
           set -euo pipefail
-          ./gradlew --no-daemon --stacktrace assemblePlaybackPreview
-          apk=app/build/outputs/apk/playbackPreview/app-playbackPreview.apk
-          tools="$ANDROID_HOME/build-tools/35.0.0"
-          "$tools/aapt" dump badging "$apk" > preview-badging.txt
-          grep -F "package: name='com.pooyan.namakadetv.preview098cinema' versionCode='63' versionName='0.9.8'" preview-badging.txt
-          grep -F "application-label:'Pooyan TV 0.9.8'" preview-badging.txt
-          "$tools/apksigner" verify --verbose --print-certs "$apk"
-          cp "$apk" dist/Pooyan-TV-v0.9.8-cinema.apk
-          (cd dist && sha256sum Pooyan-TV-v0.9.8-cinema.apk | tee -a SHA256SUMS.txt)
-      - name: Verify the preview signing certificate (only with the persistent key)
-        if: ${{ steps.key.outputs.persistent == 'true' }}
-        shell: bash
-        env:
-          POOYAN_PREVIEW_KEYSTORE_PASSWORD: ${{ secrets.POOYAN_PREVIEW_KEYSTORE_PASSWORD }}
-          POOYAN_PREVIEW_KEY_ALIAS: ${{ secrets.POOYAN_PREVIEW_KEY_ALIAS }}
-        run: |
-          set -euo pipefail
-          apk=app/build/outputs/apk/debug/app-debug.apk
-          actual=$("$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --print-certs "$apk" | sed -n 's/^Signer #1 certificate SHA-256 digest: //p' | head -n 1)
-          expected=$(keytool -list -v -keystore "$POOYAN_PREVIEW_SIGNING_STORE_FILE" \
-            -alias "$POOYAN_PREVIEW_KEY_ALIAS" -storepass "$POOYAN_PREVIEW_KEYSTORE_PASSWORD" \
-            | awk '/SHA256:/{sub(/.*SHA256: /, ""); gsub(/:/, ""); print tolower($0); exit}')
-          test -n "$actual" && test -n "$expected" && test "$actual" = "$expected"
-          printf '%s\n' "$actual" > dist/SIGNING_CERT_SHA256.txt
+          ./gradlew --no-daemon --stacktrace assembleRelease
+          bt="$ANDROID_HOME/build-tools/35.0.0"
+          apk=app/build/outputs/apk/release/app-release-unsigned.apk
+          "$bt/aapt" dump badging "$apk" > stable.txt
+          grep -F "package: name='com.pooyan.namakadetv.tv' versionCode='64' versionName='0.9.9'" stable.txt
+          "$bt/zipalign" -P 16 -f 4 "$apk" dist/Pooyan-TV-v0.9.9-unsigned.apk
+          "$bt/zipalign" -P 16 -c 4 dist/Pooyan-TV-v0.9.9-unsigned.apk
+          cp "$bt/lib/apksigner.jar" dist/
       - uses: actions/upload-artifact@v4
         with:
           name: Pooyan-TV-debug-apk
@@ -147,7 +110,7 @@ jobs:
 
   emulator-dpad:
     name: Android TV emulator
-    if: ${{ (github.event_name == 'workflow_dispatch' && inputs.run_emulator) || (github.event_name == 'push' && github.ref == 'refs/heads/fix/pooyan-tv-0.9.8-cinema') }}
+    if: ${{ (github.event_name == 'workflow_dispatch' && inputs.run_emulator) || (github.event_name == 'push' && github.ref == 'refs/heads/fix/pooyan-tv-0.9.9-ota') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 50
     steps:

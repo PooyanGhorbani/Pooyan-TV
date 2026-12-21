@@ -13,12 +13,17 @@ import java.util.concurrent.Executors;
 public final class NamakadeRepository {
     private final Activity activity;
     private final ExecutorService executor=Executors.newFixedThreadPool(2);
+    private volatile boolean closed;
     public NamakadeRepository(Activity a){activity=a;}
+    private void post(Runnable task){
+        if(closed||activity.isFinishing()||activity.isDestroyed())return;
+        activity.runOnUiThread(()->{if(!closed&&!activity.isFinishing()&&!activity.isDestroyed())task.run();});
+    }
     private Document fetch(String url)throws IOException{
         String current=NamakadeCatalog.safeUrl(url);
         if(current.isEmpty())throw new IOException("مسیر اطلاعات معتبر نیست");
         for(int hop=0;hop<3;hop++){
-            Connection.Response r=Jsoup.connect(current).userAgent("Mozilla/5.0 (Android TV; PooyanTV/0.5)")
+            Connection.Response r=Jsoup.connect(current).userAgent(FarsiPlexPlayback.CLIENT)
                 .ignoreHttpErrors(true).followRedirects(false).timeout(9000).maxBodySize(1600000).execute();
             int status=r.statusCode();
             if(status>=300&&status<400){
@@ -38,18 +43,20 @@ public final class NamakadeRepository {
         throw new IOException("هدایت‌های بیش از حد");
     }
     public void list(String kind,int page,FarsiPlexRepository.Result callback){
-        executor.execute(()->{
+        if(closed||executor.isShutdown())return;
+        try{executor.execute(()->{
             List<FarsiPlexTitle> titles=new ArrayList<>();String error=null;
             // This source's static catalog pages have no verified pagination contract yet.
             if(page==1)try{String url=NamakadeCatalog.start(kind);titles=NamakadeCatalog.listing(fetch(url).outerHtml(),url,kind);}
             catch(Exception e){error="منبع کمکی موقتاً در دسترس نیست";}
             List<FarsiPlexTitle> r=titles;String msg=error;
-            activity.runOnUiThread(()->callback.receive(r,msg));
-        });
+            post(()->callback.receive(r,msg));
+        });}catch(java.util.concurrent.RejectedExecutionException ignored){}
     }
     public void search(String text,FarsiPlexRepository.Result callback){
         if(text==null||text.trim().isEmpty()){callback.receive(new ArrayList<>(),null);return;}
-        executor.execute(()->{
+        if(closed||executor.isShutdown())return;
+        try{executor.execute(()->{
             List<FarsiPlexTitle> found=new ArrayList<>();String error=null;
             try{
                 String url=NamakadeCatalog.BASE+"/search?page=livesearch&searchField="+java.net.URLEncoder.encode(SearchPolicy.normalize(text),"UTF-8");
@@ -57,11 +64,12 @@ public final class NamakadeRepository {
                 if(response.statusCode()!=200||response.contentType()==null||!response.contentType().toLowerCase(java.util.Locale.ROOT).contains("text/html"))throw new IOException("public search unavailable");
                 found=NamakadeCatalog.searchListing(response.body());
             }catch(Exception e){error="جست‌وجوی یکی از منابع در دسترس نیست؛ نتیجه‌های سایر منابع نمایش داده می‌شوند.";}
-            List<FarsiPlexTitle> result=found;String message=error;activity.runOnUiThread(()->callback.receive(result,message));
-        });
+            List<FarsiPlexTitle> result=found;String message=error;post(()->callback.receive(result,message));
+        });}catch(java.util.concurrent.RejectedExecutionException ignored){}
     }
     public void detail(FarsiPlexTitle item,FarsiPlexRepository.DetailResult cb){
-        executor.execute(()->{
+        if(closed||executor.isShutdown())return;
+        try{executor.execute(()->{
             FarsiPlexTitle title=item;String error=null;
             try{
                 title=NamakadeCatalog.details(fetch(item.url).outerHtml(),item.url,item.kind);
@@ -71,8 +79,8 @@ public final class NamakadeRepository {
                 }
             }catch(Exception e){error="دریافت جزئیات این عنوان ممکن نشد";}
             FarsiPlexTitle result=title;String msg=error;
-            activity.runOnUiThread(()->cb.receive(result,msg));
-        });
+            post(()->cb.receive(result,msg));
+        });}catch(java.util.concurrent.RejectedExecutionException ignored){}
     }
-    public void close(){executor.shutdownNow();}
+    public void close(){closed=true;executor.shutdownNow();}
 }

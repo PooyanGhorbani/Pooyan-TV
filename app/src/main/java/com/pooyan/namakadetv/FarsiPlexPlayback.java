@@ -23,7 +23,7 @@ import javax.net.ssl.SSLException;
 public final class FarsiPlexPlayback {
     private static final String SITE = FarsiPlexUrlPolicy.SITE;
     private static final String WATCH = SITE + "/play/";
-    static final String CLIENT = "PooyanTV/0.9.8 (Android TV; public catalog client)";
+    static final String CLIENT = "PooyanTV/0.9.9 (Android TV; public catalog client)";
 
     private FarsiPlexPlayback() {}
 
@@ -206,8 +206,9 @@ public final class FarsiPlexPlayback {
             URI u = URI.create(base).resolve(value.trim());
             if (!"https".equalsIgnoreCase(u.getScheme()) || !"farsiplex.com".equalsIgnoreCase(u.getRawAuthority())
                     || u.getRawFragment() != null) return "";
+            String rawPath = u.getRawPath();
             String pattern = frame ? "/jwplayer/?" : "/(play|player|play-[a-z-]+)/?";
-            return u.getRawPath().matches(pattern) ? u.toString() : "";
+            return rawPath != null && rawPath.matches(pattern) ? u.toString() : "";
         } catch (IllegalArgumentException e) { return ""; }
     }
 

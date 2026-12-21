@@ -31,7 +31,7 @@ final class FarsiPlexQuality {
         try {
             URI u = URI.create(frame);
             if (!"https".equals(u.getScheme()) || !"farsiplex.com".equals(u.getRawAuthority())
-                    || !u.getRawPath().matches("/jwplayer/?") || u.getRawFragment() != null
+                    || u.getRawPath() == null || !u.getRawPath().matches("/jwplayer/?") || u.getRawFragment() != null
                     || u.getRawQuery() == null) return null;
             // Do not change any signed, opaque, or unfamiliar player request.
             String[] fields = u.getRawQuery().split("&", -1);

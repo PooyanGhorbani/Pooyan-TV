@@ -14,9 +14,11 @@ final class CinemaDiagnostics {
         for(String target:new String[]{"https://farsiplex.com/","https://api.github.com/"}){
             HttpURLConnection conn=null;
             try{
-                String host=new URL(target).getHost();InetAddress[] addresses=InetAddress.getAllByName(host);
+                String host=new URL(target).getHost();
+                report.append("\n").append(host).append(":");
+                InetAddress[] addresses=InetAddress.getAllByName(host);
                 boolean synthetic=false;for(InetAddress addr:addresses){byte[] b=addr.getAddress();if(b.length==4&&(b[0]&255)==198&&(b[1]&254)==18)synthetic=true;}
-                report.append("\n").append(host).append(": DNS ").append(synthetic?"مجازی":"پاسخ داد");
+                report.append(" DNS ").append(synthetic?"مجازی":"پاسخ داد");
                 long start=android.os.SystemClock.elapsedRealtime();
                 conn=(HttpURLConnection)new URL(target).openConnection();conn.setConnectTimeout(5000);conn.setReadTimeout(5000);conn.setInstanceFollowRedirects(false);conn.setRequestMethod("HEAD");
                 report.append(" · HTTP ").append(conn.getResponseCode()).append(" · ").append(android.os.SystemClock.elapsedRealtime()-start).append(" ms");

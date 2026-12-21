@@ -16,7 +16,12 @@ public final class FarsiPlexRepository {
     public interface DetailResult { void receive(FarsiPlexTitle value,String error); }
     private final Activity activity;
     private final ExecutorService executor=Executors.newFixedThreadPool(2);
+    private volatile boolean closed;
     public FarsiPlexRepository(Activity activity){this.activity=activity;}
+    private void post(Runnable task){
+        if(closed||activity.isFinishing()||activity.isDestroyed())return;
+        activity.runOnUiThread(()->{if(!closed&&!activity.isFinishing()&&!activity.isDestroyed())task.run();});
+    }
     private Document fetch(String url)throws IOException{
         return fetch(url, Jsoup.newSession(), FarsiPlexPlayback.deadline());
     }
@@ -55,7 +60,8 @@ public final class FarsiPlexRepository {
     }
 
     public void list(String kind,int page,Result callback){
-        executor.execute(()->{
+        if(closed||executor.isShutdown())return;
+        try{executor.execute(()->{
             List<FarsiPlexTitle> items=new ArrayList<>();String error=null;
             try{
                 String url=FarsiPlexUrlPolicy.publicList(kind,page);
@@ -63,11 +69,12 @@ public final class FarsiPlexRepository {
                 if(items.isEmpty())error="هیچ عنوانی از سایت دریافت نشد؛ ممکن است ساختار صفحه تغییر کرده باشد.";
             }catch(Exception e){error="ارتباط با FarsiPlex برقرار نشد: "+e.getMessage();}
             List<FarsiPlexTitle> finalItems=items;String finalError=error;
-            activity.runOnUiThread(()->callback.receive(finalItems,finalError));
-        });
+            post(()->callback.receive(finalItems,finalError));
+        });}catch(java.util.concurrent.RejectedExecutionException ignored){}
     }
     public void detail(FarsiPlexTitle item,DetailResult callback){
-        executor.execute(()->{
+        if(closed||executor.isShutdown())return;
+        try{executor.execute(()->{
             FarsiPlexTitle res=item;String error=null;
             try{
                 long deadline=FarsiPlexPlayback.deadline();
@@ -86,23 +93,49 @@ public final class FarsiPlexRepository {
                 CatalogMetadata.inherit(res,item);
             }catch(Exception e){error="دریافت جزئیات ممکن نشد: "+e.getMessage();}
             FarsiPlexTitle result=res;String msg=error;
-            activity.runOnUiThread(()->callback.receive(result,msg));
-        });
+            post(()->callback.receive(result,msg));
+        });}catch(java.util.concurrent.RejectedExecutionException ignored){}
+    }
+    private static String safeSearchRedirect(String base,String location){
+        if(location==null||location.trim().isEmpty())return "";
+        try{
+            java.net.URI resolved=new java.net.URI(base).resolve(location.trim()).normalize();
+            String host=resolved.getHost();
+            if(!"https".equalsIgnoreCase(resolved.getScheme())||host==null
+                    ||!("farsiplex.com".equalsIgnoreCase(host)||"www.farsiplex.com".equalsIgnoreCase(host))
+                    ||resolved.getRawUserInfo()!=null||resolved.getPort()!=-1)return "";
+            String path=resolved.getRawPath();if(path==null||path.isEmpty())path="/";
+            String query=resolved.getRawQuery();
+            return "https://farsiplex.com"+path+(query==null||query.isEmpty()?"":"?"+query);
+        }catch(Exception e){return "";}
     }
     public void search(String query,Result callback){
-        executor.execute(()->{
+        if(closed||executor.isShutdown())return;
+        try{executor.execute(()->{
             List<FarsiPlexTitle> items=new ArrayList<>();String error=null;
             try{
-                String url="https://farsiplex.com/?s="+java.net.URLEncoder.encode(SearchPolicy.normalize(query),"UTF-8");
-                Connection.Response response=Jsoup.connect(url).userAgent(FarsiPlexPlayback.CLIENT).followRedirects(false).timeout(11000).maxBodySize(1800000).ignoreHttpErrors(true).execute();
-                if(response.statusCode()!=200)throw new IOException("HTTP "+response.statusCode());
-                String html=response.body();items.addAll(FarsiPlexParser.listing(html,url,"movie"));items.addAll(FarsiPlexParser.listing(html,url,"series"));
+                String current="https://farsiplex.com/?s="+java.net.URLEncoder.encode(SearchPolicy.normalize(query),"UTF-8");
+                Connection.Response response=null;
+                for(int hop=0;hop<3;hop++){
+                    response=Jsoup.connect(current).userAgent(FarsiPlexPlayback.CLIENT).followRedirects(false).timeout(11000).maxBodySize(1800000).ignoreHttpErrors(true).execute();
+                    int status=response.statusCode();
+                    if(status>=300&&status<400){
+                        String next=safeSearchRedirect(current,response.header("Location"));
+                        if(next.isEmpty())throw new IOException("هدایت نامعتبر");
+                        current=next;continue;
+                    }
+                    break;
+                }
+                if(response==null||response.statusCode()!=200)throw new IOException("HTTP "+(response==null?0:response.statusCode()));
+                String ct=response.contentType();
+                if(ct==null||!ct.toLowerCase(java.util.Locale.ROOT).contains("text/html"))throw new IOException("صفحهٔ HTML دریافت نشد.");
+                String html=response.body();items.addAll(FarsiPlexParser.listing(html,current,"movie"));items.addAll(FarsiPlexParser.listing(html,current,"series"));
             }catch(Exception e){error="جست‌وجوی سایت انجام نشد؛ دوباره تلاش کنید.";}
             List<FarsiPlexTitle> result=items;String message=error;
-            activity.runOnUiThread(()->callback.receive(result,message));
-        });
+            post(()->callback.receive(result,message));
+        });}catch(java.util.concurrent.RejectedExecutionException ignored){}
     }
-    public void close(){executor.shutdownNow();}
+    public void close(){closed=true;executor.shutdownNow();}
 }
 
 
