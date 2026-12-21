@@ -14,7 +14,7 @@ public final class NetworkAddressPolicy {
 
     // Malformed numeric literals must not fall through to DNS as ordinary names.
     private static final java.util.regex.Pattern NUMERIC_HOST = java.util.regex.Pattern.compile(
-            "(?:[+-]?(?:0x[+-]?[0-9a-f]+|[0-9]+)\\\\.)*[+-]?(?:0x[+-]?[0-9a-f]+|[0-9]+)");
+            "(?:[+-]?(?:0x[+-]?[0-9a-f]+|[0-9]+)[.])*[+-]?(?:0x[+-]?[0-9a-f]+|[0-9]+)");
 
     private static final String[] BLOCKED_SUFFIXES = {
         ".localhost", ".local", ".internal", ".lan", ".home", ".corp", ".intranet", ".private",
