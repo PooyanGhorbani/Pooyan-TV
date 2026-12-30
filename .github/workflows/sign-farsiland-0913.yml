@@ -1,0 +1,67 @@
+name: Pooyan TV v0.9.13 signed APK (no release)
+on:
+  push:
+    branches: [work/farsiland-sign-v0.9.13]
+permissions:
+  actions: read
+  contents: read
+jobs:
+  sign:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - name: Confirm existing stable signing secrets are configured
+        env:
+          STORE: ${{ secrets.POOYAN_KEYSTORE_BASE64 }}
+          PASS: ${{ secrets.POOYAN_KEYSTORE_PASSWORD }}
+          ALIAS: ${{ secrets.POOYAN_KEY_ALIAS }}
+          KEY_PASS: ${{ secrets.POOYAN_KEY_PASSWORD }}
+        run: |
+          set -eu
+          if [ -z "$STORE" ] || [ -z "$PASS" ] || [ -z "$ALIAS" ] || [ -z "$KEY_PASS" ]; then
+            echo "::error::Existing stable signing secrets are not configured. Sign the unsigned CI artifact offline with the original keystore."
+            exit 1
+          fi
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Wait for exact source CI and obtain verified unsigned APK
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -eu
+          repo=PooyanGhorbani/Pooyan-TV
+          run=52683776787
+          test "$(gh api "repos/$repo/actions/runs/$run" --jq .head_sha)" = "88fdd911176a89ed7bdee8b48b5f85d043c0ba80"
+          gh run watch "$run" -R "$repo" --exit-status --interval 15
+          gh run download "$run" -R "$repo" -n Pooyan-TV-debug-apk -D dist
+          gh release download v0.9.12 -R "$repo" -p Pooyan-TV-v0.9.12-premium-stable.apk -D reference
+          echo "443e5d5a8e0e4bf59a0a77b79b63fd3c937cd4a3e476f13e0af74b8b64a7a089  reference/Pooyan-TV-v0.9.12-premium-stable.apk" | sha256sum -c -
+      - name: Sign with original stable key and verify against v0.9.12
+        env:
+          STORE: ${{ secrets.POOYAN_KEYSTORE_BASE64 }}
+          KS_PASS: ${{ secrets.POOYAN_KEYSTORE_PASSWORD }}
+          KS_ALIAS: ${{ secrets.POOYAN_KEY_ALIAS }}
+          KEY_PASS: ${{ secrets.POOYAN_KEY_PASSWORD }}
+        run: |
+          set -eu
+          umask 077
+          key="$RUNNER_TEMP/pooyan-stable.jks"
+          trap 'rm -f "$key"' EXIT
+          printf '%s' "$STORE" | base64 --decode > "$key"
+          mkdir -p signed
+          apk=signed/Pooyan-TV-v0.9.13-premium-stable.apk
+          java -jar dist/apksigner.jar sign --ks "$key" --ks-key-alias "$KS_ALIAS" --ks-pass env:KS_PASS --key-pass env:KEY_PASS --out "$apk" dist/Pooyan-TV-v0.9.13-unsigned.apk
+          cert() { java -jar dist/apksigner.jar verify --print-certs "$1" | sed -n 's/^Signer #1 certificate SHA-256 digest: //p'; }
+          old="$(cert reference/Pooyan-TV-v0.9.12-premium-stable.apk)"
+          new="$(cert "$apk")"
+          test -n "$old" && test "$old" = "$new"
+          java -jar dist/apksigner.jar verify --verbose "$apk"
+          (cd signed && sha256sum Pooyan-TV-v0.9.13-premium-stable.apk > SHA256SUMS.txt)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Pooyan-TV-v0.9.13-signed-stable
+          path: signed/*
+          if-no-files-found: error
+          retention-days: 30
