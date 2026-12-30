@@ -15,13 +15,13 @@ import java.util.Locale;
 /** Partial-result aggregation with bounded caches and conservative per-title candidate resolution. */
 public final class UnifiedRepository {
  private boolean closed;private int searchGeneration, revision;private final Handler handler=new Handler(Looper.getMainLooper());
- private final FarsiPlexRepository main;private final NamakadeRepository alternate;private final StremioAddonRepository addon;private final ArchiveMoviesRepository archive;private final MovielandRepository movieland;
+ private final FarsiPlexRepository main;private final NamakadeRepository alternate;private final StremioAddonRepository addon;private final ArchiveMoviesRepository archive;private final MovielandRepository movieland;private final FarsiLandRepository farsiland;
  private final Map<String,List<FarsiPlexTitle>> variants=new LinkedHashMap<>();
  private final Map<String,Cache> cache=new LinkedHashMap<>();
  private final Map<String,Cache> detailIndex=new LinkedHashMap<>();
  private final DetailCache detailCache=new DetailCache();
  private static final class Cache {long at=android.os.SystemClock.elapsedRealtime();List<FarsiPlexTitle> items;Cache(List<FarsiPlexTitle> items){this.items=new ArrayList<>(items);}}
- public UnifiedRepository(Activity activity){main=new FarsiPlexRepository(activity);alternate=new NamakadeRepository(activity);addon=new StremioAddonRepository(activity);archive=new ArchiveMoviesRepository(activity);movieland=new MovielandRepository(activity);}
+ public UnifiedRepository(Activity activity){main=new FarsiPlexRepository(activity);alternate=new NamakadeRepository(activity);addon=new StremioAddonRepository(activity);archive=new ArchiveMoviesRepository(activity);movieland=new MovielandRepository(activity);farsiland=new FarsiLandRepository(activity);}
  private boolean secondary(FarsiPlexTitle item){return !NamakadeCatalog.safeUrl(item.url).isEmpty();}
  private static final class Pending {
   int revision;
@@ -79,12 +79,13 @@ public final class UnifiedRepository {
  }
  private boolean cached(String key,FarsiPlexRepository.Result cb){Cache c=cache.get(key);if(c!=null&&ResultPolicy.fresh(android.os.SystemClock.elapsedRealtime(),c.at,120000)){cb.receive(new ArrayList<>(c.items),null);return true;}cache.remove(key);return false;}
  public void list(String kind,int page,FarsiPlexRepository.Result cb){
-  String key=kind+":"+page;if(cached(key,cb))return;if(page!=1){main.list(kind,page,cb);return;}
-  Pending p=new Pending();p.revision=revision;p.finalOnly=false;p.three=!addon.enabled();p.four=true;p.five=!movieland.enabled();
+  String key=kind+":"+page;if(cached(key,cb))return;
+  Pending p=new Pending();p.revision=revision;p.finalOnly=page!=1;p.two=page!=1;p.three=page!=1||!addon.enabled();p.four=false;p.five=page!=1||!movieland.enabled();
   main.list(kind,page,(v,e)->{p.first=v;p.e1=e;p.one=true;deliver(p,key,cb);});
-  alternate.list(kind,page,(v,e)->{p.second=v;p.e2=e;p.two=true;deliver(p,key,cb);});
+  if(!p.two)alternate.list(kind,page,(v,e)->{p.second=v;p.e2=e;p.two=true;deliver(p,key,cb);});
   if(!p.three)addon.list(kind,page,(v,e)->{p.third=v;p.e3=e;p.three=true;deliver(p,key,cb);});
   if(!p.five)movieland.list(kind,(v,e)->{p.movieland=v;p.e5=e;p.five=true;deliver(p,key,cb);});
+  farsiland.list(kind,page,(v,e)->{p.foreign=v;p.e4=e;p.four=true;deliver(p,key,cb);});
   p.timeout=()->{p.one=p.two=p.three=p.four=p.five=true;
    if(p.e1==null)p.e1="مهلت دریافت بعضی فهرست‌ها تمام شد؛ دوباره تلاش کنید.";
    deliver(p,key,cb);};
@@ -92,7 +93,7 @@ public final class UnifiedRepository {
  }
  public void search(String text,FarsiPlexRepository.Result cb){
   int token=++searchGeneration;String key="search:"+SearchPolicy.normalize(text);if(cached(key,cb))return;
-  Pending p=new Pending();p.revision=revision;p.finalOnly=false;p.three=!addon.enabled();p.four=true;p.five=!movieland.enabled();
+  Pending p=new Pending();p.revision=revision;p.finalOnly=false;p.three=!addon.enabled();p.four=false;p.five=!movieland.enabled();
   List<FarsiPlexTitle> local=new ArrayList<>();Set<String> seen=new HashSet<>();
   for(Cache indexed:detailIndex.values())if(ResultPolicy.fresh(android.os.SystemClock.elapsedRealtime(),indexed.at,120000))
    for(FarsiPlexTitle title:indexed.items)if(SearchPolicy.matches(title,text)&&seen.add(title.url))local.add(title);
@@ -107,12 +108,56 @@ public final class UnifiedRepository {
   alternate.search(text,(v,e)->{p.second=v;p.e2=e;p.two=true;deliver(p,key,guarded);});
   if(!p.three)addon.search(text,(v,e)->{p.third=v;p.e3=e;p.three=true;deliver(p,key,guarded);});
   if(!p.five)movieland.search(text,(v,e)->{p.movieland=v;p.e5=e;p.five=true;deliver(p,key,guarded);});
+  farsiland.search(text,(v,e)->{p.foreign=v;p.e4=e;p.four=true;deliver(p,key,guarded);});
   p.timeout=()->{p.one=p.two=p.three=p.four=p.five=true;
    if(p.e1==null)p.e1="جست‌وجوی بعضی منابع پاسخ نداد؛ نتیجه‌های موجود نمایش داده می‌شوند.";
    deliver(p,key,guarded);};
   handler.postDelayed(p.timeout,20000);
  }
- private void resolve(FarsiPlexTitle item,FarsiPlexRepository.DetailResult cb){if(!MovielandCatalog.kind(item.url).isEmpty())movieland.detail(item,cb);else if(archive.supports(item))archive.detail(item,cb);else if(addon.supports(item))addon.detail(item,cb);else if(secondary(item))alternate.detail(item,cb);else main.detail(item,cb);}
+ private void resolve(FarsiPlexTitle item,FarsiPlexRepository.DetailResult cb){if(!FarsiLandCatalog.kind(item.url).isEmpty())resolveFarsiLand(item,cb);else if(!MovielandCatalog.kind(item.url).isEmpty())movieland.detail(item,cb);else if(archive.supports(item))archive.detail(item,cb);else if(addon.supports(item))addon.detail(item,cb);else if(secondary(item))alternate.detail(item,cb);else main.detail(item,cb);}
+ private void resolveFarsiLand(FarsiPlexTitle item,FarsiPlexRepository.DetailResult cb){
+  farsiland.metadata(item,(meta,error)->{
+   if(closed)return;
+   if(error!=null){cb.receive(meta,error);return;}
+   if("episode".equals(meta.kind)){meta.playbackError="پخش مستقل این قسمت از فارسی‌لند تأیید نشده است.";cb.receive(meta,null);return;}
+   main.search(meta.name,(values,problem)->{
+    if(closed)return;
+    if(problem!=null){unavailableFarsiLand(meta,cb);return;}
+    List<FarsiPlexTitle> possible=new ArrayList<>();
+    for(FarsiPlexTitle v:values){
+     if(!meta.kind.equals(FarsiPlexUrlPolicy.mediaType(v.url)))continue;
+     if(UltimateIdentity.sameTitle(meta,v)||!Collections.disjoint(UltimateIdentity.names(meta),UltimateIdentity.names(v))){
+      if(possible.stream().noneMatch(p->p.url.equals(v.url)))possible.add(v);
+     }
+    }
+    // More than two possible works is ambiguous; never select one by position.
+    if(possible.size()>2||possible.isEmpty()){unavailableFarsiLand(meta,cb);return;}
+    confirmFarsiLand(meta,possible,0,new ArrayList<>(),cb);
+
+   });
+  });
+ }
+ private void unavailableFarsiLand(FarsiPlexTitle meta,FarsiPlexRepository.DetailResult cb){
+  meta.playbackError="پخش مستقل فارسی‌لند برای این عنوان تأیید نشده است.";
+  cb.receive(meta,null);
+ }
+ private void confirmFarsiLand(FarsiPlexTitle meta,List<FarsiPlexTitle> possible,int index,List<FarsiPlexTitle> verified,FarsiPlexRepository.DetailResult cb){
+  if(closed)return;
+  if(index>=possible.size()){
+   FarsiPlexTitle match=FarsiLandCatalog.uniqueMatch(meta,verified);
+   if(match==null){unavailableFarsiLand(meta,cb);return;}
+   main.detail(match,(result,err)->{
+    if(closed)return;
+    if(result!=null&&UltimateIdentity.sameTitle(meta,result))cb.receive(result,err);
+    else unavailableFarsiLand(meta,cb);
+   });return;
+  }
+  main.metadata(possible.get(index),(value,error)->{
+   if(closed)return;
+   if(value==null||error!=null){unavailableFarsiLand(meta,cb);return;}
+   verified.add(value);confirmFarsiLand(meta,possible,index+1,verified,cb);
+  });
+ }
  public void detail(FarsiPlexTitle item,FarsiPlexRepository.DetailResult cb){
   if(item!=null&&"series".equals(item.kind)){
    FarsiPlexTitle cachedSeries=detailCache.get(item.url,android.os.SystemClock.elapsedRealtime());
@@ -133,6 +178,7 @@ public final class UnifiedRepository {
    if(closed||done[0])return;result[0]=value==null?item:value;remember(result[0]);addCandidate(result[0],result[0]);
    List<FarsiPlexTitle> options=new ArrayList<>(item.alternatePages);
    for(FarsiPlexTitle alt:variants.getOrDefault(item.url,Collections.emptyList()))if(options.stream().noneMatch(v->v.url.equals(alt.url)))options.add(alt);
+   options.removeIf(v->!FarsiLandCatalog.kind(v.url).isEmpty());
    if(options.isEmpty()){
     if(result[0].publicStream.isEmpty()&&result[0].trialStreams.isEmpty()&&"movie".equals(item.kind)&&(!UltimateIdentity.trustedId(result[0]).isEmpty()||!result[0].year.isEmpty())
         &&(secondary(item)||"movie".equals(FarsiPlexUrlPolicy.mediaType(item.url)))){
@@ -199,5 +245,5 @@ public final class UnifiedRepository {
  void setExperimentalCatalogEnabled(boolean enabled){movieland.setEnabled(enabled);invalidate();}
  public void trimMemory(){cache.clear();detailCache.clear();}
  public void invalidate(){cache.clear();detailIndex.clear();detailCache.clear();variants.clear();searchGeneration++;revision++;}
- public void close(){closed=true;handler.removeCallbacksAndMessages(null);main.close();alternate.close();addon.close();archive.close();movieland.close();cache.clear();detailIndex.clear();detailCache.clear();variants.clear();}
+ public void close(){closed=true;handler.removeCallbacksAndMessages(null);main.close();alternate.close();addon.close();archive.close();movieland.close();farsiland.close();cache.clear();detailIndex.clear();detailCache.clear();variants.clear();}
 }
