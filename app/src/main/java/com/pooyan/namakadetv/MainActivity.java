@@ -1,6 +1,3 @@
-Warning: truncated output (original token count: 34973)
-Total output lines: 2015
-
 package com.pooyan.namakadetv;
 
 import android.app.Activity;
@@ -981,7 +978,249 @@ public final class MainActivity extends Activity {
         int request=++detailRequest;
         if(!"detail".equals(screen)){
             parentSeries=null;
-            returnView=root.getChildAt(0);returnFo…4973 tokens truncated…t.LayoutParams epLp=lp(236,170);epLp.rightMargin=dp(11);episodeRail.addView(episodeCard,epLp);
+            returnView=root.getChildAt(0);returnFocus=getCurrentFocus();
+            returnContent=content;returnNavigation=navigationBar;returnStatus=status;returnScreen=screen;
+        }
+        selected=item;showDetail(item,offlineUiTest);
+        if(offlineUiTest)return;
+        loadingDetailUrl=item.url;
+        source.detail(item,(full,error)->{
+            if(destroyed||!"detail".equals(screen)||selected==null||!selected.url.equals(item.url)||request!=detailRequest)return;
+            loadingDetailUrl=null;
+            selected=full;showDetail(full,true);
+            if(error!=null)info(error);
+            libraryStore.visit(full.name,full.url,full.poster);
+        });
+    }
+    private void showDetail(FarsiPlexTitle item,boolean complete){
+        boolean sameDetail="detail".equals(screen)&&item.url.equals(renderedDetailUrl);
+        Object focusTag=sameDetail&&getCurrentFocus()!=null?getCurrentFocus().getTag():null;
+        if("series".equals(item.kind)&&!item.url.equals(seasonSeriesUrl)){
+            seasonSeriesUrl=item.url;selectedDetailSeason=Integer.MIN_VALUE;
+        }
+        renderedDetailUrl=item.url;
+        begin("detail");
+
+        FrameLayout heroFrame=new FrameLayout(this);
+        heroFrame.setTag("detail-hero");
+        GradientDrawable detailHeroBg=new GradientDrawable();
+        detailHeroBg.setColor(TvUi.SURFACE);detailHeroBg.setCornerRadius(dp(18));detailHeroBg.setStroke(dp(1),TvUi.BORDER_GOLD);
+        heroFrame.setBackground(detailHeroBg);
+        heroFrame.setClipToOutline(true);
+        heroFrame.setOutlineProvider(new android.view.ViewOutlineProvider(){
+            @Override public void getOutline(View view,android.graphics.Outline outline){outline.setRoundRect(0,0,view.getWidth(),view.getHeight(),dp(18));}
+        });
+        ImageView backdrop=new ImageView(this);backdrop.setTag("detail-backdrop");
+        backdrop.setScaleType(ImageView.ScaleType.CENTER_CROP);backdrop.setAlpha(.42f);
+        if(!item.poster.isEmpty())images.load(backdrop,item.poster);
+        heroFrame.addView(backdrop,new FrameLayout.LayoutParams(-1,-1));
+        View scrim=new View(this);
+        scrim.setBackground(new GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT,
+            new int[]{0xFF0E0B09,0xF20E0B09,0xC80E0B09,0x660E0B09,0x180E0B09}));
+        heroFrame.addView(scrim,new FrameLayout.LayoutParams(-1,-1));
+        View bottomFade=new View(this);
+        bottomFade.setBackground(new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
+            new int[]{0x000E0B09,0x220E0B09,0xFF0E0B09}));
+        heroFrame.addView(bottomFade,new FrameLayout.LayoutParams(-1,-1));
+
+        LinearLayout hero=horizontal();hero.setGravity(Gravity.CENTER_VERTICAL);
+        hero.setPadding(dp(36),dp(18),dp(34),dp(20));
+        heroFrame.addView(hero,new FrameLayout.LayoutParams(-1,-1));
+        LinearLayout infoPanel=vertical();infoPanel.setGravity(Gravity.CENTER_VERTICAL);
+        hero.addView(infoPanel,new LinearLayout.LayoutParams(0,-1,1));
+
+        String kind="movie".equals(item.kind)?"فیلم":"series".equals(item.kind)?"سریال":"قسمت سریال";
+        StringBuilder metadata=new StringBuilder(kind);
+        if(!item.genre.isEmpty())metadata.append("  ·  ").append(item.genre);
+        if(!item.year.isEmpty())metadata.append("  ·  ").append(item.year);
+        if(!item.rating.isEmpty())metadata.append("  ·  ★ ").append(item.rating);
+        TextView eyebrow=text(metadata.toString(),14,TvUi.ACCENT_LIGHT,true);
+        eyebrow.setTag("detail-metadata");eyebrow.setMaxLines(1);eyebrow.setEllipsize(TextUtils.TruncateAt.END);
+        infoPanel.addView(eyebrow,lp(-1,31));
+        TextView heading=text(item.name,36,WHITE,true);
+        heading.setTag("detail-title");heading.setMaxLines(2);heading.setEllipsize(TextUtils.TruncateAt.END);
+        LinearLayout.LayoutParams headingParams=lp(-1,-2);headingParams.bottomMargin=dp(8);infoPanel.addView(heading,headingParams);
+        String supporting=item.description;
+        if(!item.cast.isEmpty())supporting+=(supporting.isEmpty()?"":"\n")+"بازیگران: "+item.cast;
+        if(!item.runtime.isEmpty())supporting+=(supporting.isEmpty()?"":"   ·   ")+"مدت: "+item.runtime;
+        if(!item.director.isEmpty())supporting+=(supporting.isEmpty()?"":"   ·   ")+"کارگردان: "+item.director;
+        if(!item.country.isEmpty())supporting+=(supporting.isEmpty()?"":"   ·   ")+"کشور: "+item.country;
+        if(supporting.isEmpty()&&!complete)supporting="در حال دریافت اطلاعات عنوان…";
+        TextView summary=text(supporting,15,0xFFD9D1C4,false);
+        summary.setTag("detail-description");summary.setMaxLines(3);summary.setEllipsize(TextUtils.TruncateAt.END);
+        if(supporting.trim().isEmpty())summary.setVisibility(View.GONE);
+        infoPanel.addView(summary,lp(-1,62));
+
+        LibraryStore library=libraryStore;
+        String itemIdentity=PlaybackResumePolicy.identity("",item.url);
+        LibraryStore.Entry resume=null;
+        for(LibraryStore.Entry entry:library.resumeList())if(PlaybackResumePolicy.identity(entry.url,entry.pageUrl).equals(itemIdentity)){resume=entry;break;}
+        boolean completed=false;
+        for(LibraryStore.Entry entry:library.completed())if(PlaybackResumePolicy.identity(entry.url,entry.pageUrl).equals(itemIdentity)){completed=true;break;}
+        if(resume!=null){
+            TextView watchState=text("ادامهٔ تماشا  ·  "+PlaybackResumePolicy.time(resume.positionMs),13,TvUi.ACCENT_LIGHT,true);
+            watchState.setTag("detail-watch-state");LinearLayout.LayoutParams stateParams=lp(-1,28);stateParams.topMargin=dp(3);infoPanel.addView(watchState,stateParams);
+            android.widget.ProgressBar progress=new android.widget.ProgressBar(this,null,android.R.attr.progressBarStyleHorizontal);
+            progress.setTag("detail-progress");progress.setMax(1000);
+            if(resume.durationMs>0)progress.setProgress((int)Math.min(1000,resume.positionMs*1000/resume.durationMs));
+            progress.setProgressTintList(android.content.res.ColorStateList.valueOf(TvUi.ACCENT));
+            progress.setProgressBackgroundTintList(android.content.res.ColorStateList.valueOf(TvUi.BORDER));
+            infoPanel.addView(progress,lp(230,5));
+        }else if(completed){
+            TextView watched=text("✓  تماشا شده",13,TvUi.SUCCESS,true);
+            watched.setTag("detail-watch-state");infoPanel.addView(watched,lp(-1,28));
+        }else if(!"series".equals(item.kind)){
+            UltimateProgressStore.Progress previous=progressStore.get(UltimateIdentity.contentKey(item));
+            if(previous!=null&&previous.position>0&&!library.forgotten(item.url,"")){
+                infoPanel.addView(text(previous.complete?"✓  تماشا شده":"▶  ادامه از "+PlaybackResumePolicy.time(previous.position),
+                    13,TvUi.ACCENT_LIGHT,true),lp(-1,28));
+            }
+        }
+
+        LinearLayout controls=vertical();detailControls=controls;controls.setTag("detail-actions");
+        LinearLayout.LayoutParams cp=lp(-1,-2);cp.topMargin=dp(10);infoPanel.addView(controls,cp);
+        String key="farsiplex:"+item.url;
+        String custom=streams.get(key);
+        String url=custom!=null?custom:item.publicStream;
+        boolean trial=complete && custom==null && item.publicStream.isEmpty() && !item.trialStreams.isEmpty();
+        List<PlaybackCandidate> qualities = complete && custom == null && !"series".equals(item.kind)
+                ? FarsiPlexQuality.menu(trial ? item.trialStreams : item.candidates, item.url)
+                : java.util.Collections.emptyList();
+        String primaryLabel=!qualities.isEmpty()?"انتخاب کیفیت و پخش":trial?"▶  آزمایش پخش":url!=null&&!url.isEmpty()?(resume!=null?"▶  ادامهٔ تماشا":"▶  پخش"):
+            ("series".equals(item.kind)?"انتخاب قسمت":"+  افزودن لینک مجاز");
+        boolean showAlternative=(url==null||url.isEmpty())&&!FarsiPlexUrlPolicy.mediaType(item.url).isEmpty()&&!"series".equals(item.kind);
+        boolean primaryIsManual=!"series".equals(item.kind)&&qualities.isEmpty()&&(url==null||url.isEmpty())&&!trial;
+
+        LinearLayout primaryRow=horizontal();primaryRow.setTag("detail-action-primary-row");controls.addView(primaryRow,lp(-1,50));
+        TextView primaryAction=button(primaryLabel,true,()->{
+            if("series".equals(item.kind)){
+                View first=root.findViewWithTag("detail-season-"+selectedDetailSeason);
+                if(first==null&&!item.episodes.isEmpty())first=root.findViewWithTag(item.episodes.get(0).url);
+                if(first!=null)focusPoster(first);else info("فهرست قسمت‌ها در دسترس نیست.");
+            }else addStream(item);
+        });
+        if(!qualities.isEmpty())primaryAction.setOnClickListener(view -> choosePlaybackQuality(item,qualities,trial));
+        else if(url!=null&&!url.isEmpty())primaryAction.setOnClickListener(view->play(item.name,url,item.url));
+        else if(trial)primaryAction.setOnClickListener(view ->
+                play(item.name,item.trialStreams.get(0).url,item.url,item.trialStreams));
+        primaryAction.setTag("detail-primary");primaryAction.setTextSize(14);
+        primaryRow.addView(primaryAction,new LinearLayout.LayoutParams(0,dp(48),1.25f));
+        gap(primaryRow,9);
+        TextView favoriteAction=button(isFavorite(item)?"♥ در لیست من":"♡ لیست من",false,()->{
+            toggleFavorite(item);showDetail(item,complete);
+        });
+        favoriteAction.setTag("detail-favorite");favoriteAction.setTextSize(14);
+        primaryRow.addView(favoriteAction,new LinearLayout.LayoutParams(0,dp(48),1f));
+        gap(primaryRow,9);
+        TextView moreAction=button("⋯ بیشتر",false,()->showDetailMoreMenu(item,complete,trial,showAlternative,primaryIsManual));
+        moreAction.setTag("detail-more");moreAction.setTextSize(14);
+        primaryRow.addView(moreAction,new LinearLayout.LayoutParams(0,dp(48),0.85f));
+
+        if((url==null||url.isEmpty())&&(!"series".equals(item.kind)||(!FarsiLandCatalog.kind(item.url).isEmpty()&&complete&&!item.playbackError.isEmpty()))&&!(trial&&item.playbackError.isEmpty())){
+            TextView noMedia=text(complete?(item.playbackError.isEmpty()?"منبع پخش برای این عنوان تأیید نشده است.":item.playbackError):"در حال بررسی امکان پخش…",12,TvUi.ACCENT_LIGHT,false);
+            noMedia.setTag("detail-playback-status");LinearLayout.LayoutParams nm=lp(-1,-2);nm.topMargin=dp(6);infoPanel.addView(noMedia,nm);
+        }
+
+        ImageView poster=new ImageView(this);poster.setTag("detail-poster");poster.setScaleType(ImageView.ScaleType.CENTER_CROP);
+        FrameLayout posterFrame=new FrameLayout(this);posterFrame.setBackgroundResource(R.drawable.bg_poster_idle_gold);posterFrame.setClipToOutline(true);
+        posterFrame.setOutlineProvider(new android.view.ViewOutlineProvider(){
+            @Override public void getOutline(View view,android.graphics.Outline outline){outline.setRoundRect(0,0,view.getWidth(),view.getHeight(),dp(14));}
+        });
+        posterFrame.addView(poster,new FrameLayout.LayoutParams(-1,-1));
+        if(!item.poster.isEmpty())images.load(poster,item.poster);
+        else {TextView noPoster=text("پوستر در دسترس نیست",12,MUTED,false);noPoster.setGravity(Gravity.CENTER);posterFrame.addView(noPoster,new FrameLayout.LayoutParams(-1,-1));}
+        LinearLayout.LayoutParams posterParams=lp(160,230);posterParams.leftMargin=dp(20);hero.addView(posterFrame,posterParams);
+        LinearLayout.LayoutParams heroLayout=lp(-1,372);
+        heroLayout.bottomMargin=dp(12);content.addView(heroFrame,heroLayout);
+
+        if("series".equals(item.kind)){
+            int newly=complete?SeriesTracker.observe(this,item.url,item.episodes.size()):0;
+            if(complete){UltimateFollowStore follow=new UltimateFollowStore(this);follow.observe(item,item.episodes);follow.acknowledge(item);new EpisodeContextStore(this).remember(item);}
+            title("فصل‌ها و قسمت‌ها",complete?(newly>0?newly+" قسمت جدید از آخرین بازدید":"یک فصل را انتخاب کن و با ریموت حرکت کن"):"در حال دریافت قسمت‌ها…");
+            List<LibraryStore.Entry> episodesCompleted=library.completed();
+            List<LibraryStore.Entry> episodesWatched=library.watched();
+            List<LibraryStore.Entry> episodesResume=library.resumeList();
+            int watchedCount=0;FarsiPlexTitle unwatched=null;
+            List<FarsiPlexTitle> orderedEpisodes=new ArrayList<>(item.episodes);orderedEpisodes.sort((a,b)->{int cmp=Integer.compare(a.season,b.season);return cmp!=0?cmp:Integer.compare(a.episode,b.episode);});
+            for(FarsiPlexTitle ep:orderedEpisodes){String seen=SeriesTracker.state(ep.url,episodesCompleted,episodesWatched,episodesResume);
+                if(seen.startsWith("✓"))watchedCount++;else if(unwatched==null)unwatched=ep;}
+            if(complete&&!item.episodes.isEmpty()){
+                TextView progress=text("پیشرفت سریال: "+watchedCount+" / "+item.episodes.size()+" قسمت",15,TvUi.SUCCESS,true);
+                content.addView(progress,lp(-1,34));
+                if(unwatched!=null){final FarsiPlexTitle next=unwatched;content.addView(button("▶ ادامهٔ سریال · "+next.name,true,()->{returnEpisodeUrl=next.url;parentSeries=item;detail(next);}),lp(-1,48));}
+            }
+            if(complete&&item.episodes.isEmpty())content.addView(text("فهرست قسمت‌ها در صفحهٔ عمومی دریافت نشد.",15,MUTED,false),lp(-1,50));
+            List<Integer> seasons=new ArrayList<>(DetailSeasonPolicy.seasons(item.episodes));
+            for(int season:item.availableSeasons)if(!seasons.contains(season))seasons.add(season);
+            java.util.Collections.sort(seasons);
+            if(!seasons.isEmpty()){
+                if(selectedDetailSeason==Integer.MIN_VALUE||!seasons.contains(selectedDetailSeason))selectedDetailSeason=seasons.get(0);
+                LinearLayout seasonRow=horizontal();seasonRow.setTag("detail-season-row");
+                for(int seasonIndex=0;seasonIndex<seasons.size();seasonIndex++){final int index=seasonIndex;final int season=seasons.get(seasonIndex);String label=season<=0?"فصل‌بندی‌نشده":"فصل "+season;
+                    TextView chip=button(label,season==selectedDetailSeason,()->{selectedDetailSeason=season;showDetail(item,complete);});
+                    chip.setTag("detail-season-"+season);chip.setContentDescription(label);seasonRow.addView(chip,lp(season<=0?168:112,45));gap(seasonRow,8);
+                    chip.setOnKeyListener((view,keyCode,event)->{
+                        if(TvUi.activate(view,keyCode,event))return true;
+                        if(event.getAction()!=KeyEvent.ACTION_DOWN)return false;
+                        if(keyCode==KeyEvent.KEYCODE_DPAD_LEFT||keyCode==KeyEvent.KEYCODE_DPAD_RIGHT){
+                            int next=index+(keyCode==KeyEvent.KEYCODE_DPAD_RIGHT?1:-1);
+                            if(next>=0&&next<seasons.size())return focusPoster(root.findViewWithTag("detail-season-"+seasons.get(next)));
+                        }
+                        if(keyCode==KeyEvent.KEYCODE_DPAD_DOWN){
+                            View rail=root.findViewWithTag("detail-episode-rail");
+                            if(rail instanceof RecyclerView){PosterRecyclerAdapter.focusPosition((RecyclerView)rail,0);return true;}
+                            if(rail instanceof ViewGroup&&((ViewGroup)rail).getChildCount()>0)return focusPoster(((ViewGroup)rail).getChildAt(0));
+                        }
+                        return false;
+                    });
+                }
+                HorizontalScrollView seasonScroller=new HorizontalScrollView(this);seasonScroller.setHorizontalScrollBarEnabled(false);
+                seasonScroller.setTag("detail-season-scroller");seasonScroller.addView(seasonRow);content.addView(seasonScroller,lp(-1,54));
+            }
+            List<FarsiPlexTitle> seasonEpisodes=new ArrayList<>();
+            int restoreEpisodeIndex=-1;
+            for(FarsiPlexTitle ep:item.episodes){
+                if(ep.season!=selectedDetailSeason)continue;
+                if(ep.url.equals(returnEpisodeUrl))restoreEpisodeIndex=seasonEpisodes.size();
+                seasonEpisodes.add(ep);
+            }
+            if(seasonEpisodes.size()>20){
+                RecyclerView episodeRv=new RecyclerView(this);
+                episodeRv.setTag("detail-episode-rail");
+                episodeRv.setLayoutDirection(View.LAYOUT_DIRECTION_LTR);
+                episodeRv.setLayoutManager(new LinearLayoutManager(this,LinearLayoutManager.HORIZONTAL,false));
+                episodeRv.setItemViewCacheSize(4);
+                episodeRv.setHasFixedSize(true);
+                episodeRv.setNestedScrollingEnabled(false);
+                episodeRv.setFocusable(false);
+                episodeRv.setClipToPadding(false);
+                PosterRecyclerAdapter epAdapter=new PosterRecyclerAdapter(this,images,streams,PosterRecyclerAdapter.MODE_EPISODE,1,posterCallbacks(true,item));
+                epAdapter.setEpisodeStates(episodesCompleted,episodesWatched,episodesResume);
+                epAdapter.submit(seasonEpisodes);
+                episodeRv.setAdapter(epAdapter);
+                content.addView(episodeRv,lp(-1,178));
+                if(restoreEpisodeIndex>=0){final int idx=restoreEpisodeIndex;episodeRv.post(()->PosterRecyclerAdapter.focusPosition(episodeRv,idx));}
+            }else if(!seasonEpisodes.isEmpty()){
+                HorizontalScrollView episodeScroller=new HorizontalScrollView(this);
+                episodeScroller.setTag("detail-episode-scroller");episodeScroller.setHorizontalScrollBarEnabled(false);episodeScroller.setClipToPadding(false);
+                LinearLayout episodeRail=horizontal();episodeRail.setTag("detail-episode-rail");episodeScroller.addView(episodeRail);
+                View restoreEpisodeFocus=null;
+                for(int epIdx=0;epIdx<seasonEpisodes.size();epIdx++){
+                    FarsiPlexTitle ep=seasonEpisodes.get(epIdx);
+                    String stream=streams.get("farsiplex:"+ep.url);
+                    LinearLayout episodeCard=vertical();episodeCard.setTag(ep.url);episodeCard.setFocusable(true);episodeCard.setClickable(true);
+                    episodeCard.setPadding(dp(7),dp(7),dp(7),dp(7));episodeCard.setBackgroundResource(R.drawable.bg_poster_idle_gold);
+                    ImageView cover=new ImageView(this);cover.setScaleType(ImageView.ScaleType.CENTER_CROP);cover.setBackground(shape(TvUi.SURFACE_RAISED,7,false));
+                    episodeCard.addView(cover,lp(218,107));if(!ep.poster.isEmpty())images.load(cover,ep.poster);
+                    TextView epName=text(ep.name,14,WHITE,true);epName.setMaxLines(1);epName.setEllipsize(TextUtils.TruncateAt.END);episodeCard.addView(epName,lp(218,28));
+                    String state=SeriesTracker.state(ep.url,episodesCompleted,episodesWatched,episodesResume);
+                    episodeCard.addView(text(!state.isEmpty()?state:stream==null?"مشاهدهٔ جزئیات":"▶  آمادهٔ پخش",12,MUTED,false),lp(218,20));
+                    episodeCard.setOnClickListener(v->{returnEpisodeUrl=ep.url;parentSeries=item;detail(ep);});TvUi.remoteClick(episodeCard);
+                    episodeCard.setOnFocusChangeListener((v,focused)->{
+                        episodeCard.setBackgroundResource(focused?R.drawable.bg_poster_focus_gold:R.drawable.bg_poster_idle_gold);
+                        float scale=TvUi.focusScale(this,focused?1.035f:1f);episodeCard.setScaleX(scale);episodeCard.setScaleY(scale);
+                    });
+                    LinearLayout.LayoutParams epLp=lp(236,170);epLp.rightMargin=dp(11);episodeRail.addView(episodeCard,epLp);
                     final int episodeIndex=epIdx;
                     episodeCard.setOnKeyListener((view,keyCode,event)->{
                         if(TvUi.activate(view,keyCode,event))return true;
