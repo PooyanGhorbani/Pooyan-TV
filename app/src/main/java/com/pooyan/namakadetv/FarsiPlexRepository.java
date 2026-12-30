@@ -72,6 +72,19 @@ public final class FarsiPlexRepository {
             post(()->callback.receive(finalItems,finalError));
         });}catch(java.util.concurrent.RejectedExecutionException ignored){}
     }
+    /** Fetch public identity only, before permitting a cross-catalog playback lookup. */
+    void metadata(FarsiPlexTitle item,DetailResult callback){
+        if(closed||executor.isShutdown())return;
+        try{executor.execute(()->{
+            FarsiPlexTitle resolved=null;String error=null;
+            try{
+                Document doc=fetch(item.url,Jsoup.newSession(),System.nanoTime()+5_000_000_000L);
+                resolved=FarsiPlexParser.details(doc.outerHtml(),item.url,item.kind);
+                resolved.publicStream="";CatalogMetadata.inherit(resolved,item);
+            }catch(Exception e){error="اطلاعات هویتی منبع پخش دریافت نشد.";}
+            FarsiPlexTitle value=resolved;String err=error;post(()->callback.receive(value,err));
+        });}catch(java.util.concurrent.RejectedExecutionException ignored){}
+    }
     public void detail(FarsiPlexTitle item,DetailResult callback){
         if(closed||executor.isShutdown())return;
         try{executor.execute(()->{
