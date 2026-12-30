@@ -25,6 +25,8 @@ final class TitleKindResolver {
         if (rawUrl == null || rawUrl.isEmpty()) return "";
         String kind = FarsiPlexUrlPolicy.mediaType(rawUrl);
         if (!kind.isEmpty()) return kind;
+        kind=FarsiLandCatalog.kind(rawUrl);
+        if(!kind.isEmpty())return kind;
         if (addonKind != null && !addonKind.isEmpty()) return addonKind;
         String movielandKind = MovielandCatalog.kind(rawUrl);
         if (!movielandKind.isEmpty()) return movielandKind;
@@ -39,6 +41,8 @@ final class TitleKindResolver {
 
     static Resolved resolveFavorite(String rawUrl, String storedKind, String addonKind, boolean experimentalEnabled) {
         if (rawUrl == null || rawUrl.isEmpty()) return new Resolved("", "");
+        String fl=FarsiLandCatalog.page(rawUrl);
+        if(!fl.isEmpty())return new Resolved(fl,FarsiLandCatalog.kind(fl));
         String url = NamakadeCatalog.safeUrl(rawUrl);
         String kind = storedKind == null ? "" : storedKind;
         if (!url.isEmpty()) {
