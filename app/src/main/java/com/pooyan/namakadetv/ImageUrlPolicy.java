@@ -24,6 +24,7 @@ public final class ImageUrlPolicy {
             host=host.toLowerCase(Locale.ROOT);
             if(movielandPosterAllowed(u))return true;
             if(!host.equals("farsiplex.com")&&!host.equals("www.farsiplex.com")
+                &&!host.equals("farsiland.com")&&!host.equals("www.farsiland.com")
                 &&!host.equals("namakadeh.com")&&!host.equals("namakade.com")
                 &&!host.equals("media.negahestan.com")
                 &&!host.equals("image.tmdb.org")
@@ -47,6 +48,9 @@ public final class ImageUrlPolicy {
             if(!"https".equalsIgnoreCase(source.getScheme())||source.getUserInfo()!=null||source.getPort()!=-1)return false;
             String itemHost=source.getHost()==null?"":source.getHost().toLowerCase(Locale.ROOT);
             String itemPath=source.getPath()==null?"":source.getPath();
+            if(itemHost.equals("farsiland.com")||itemHost.equals("www.farsiland.com")){
+                return source.getRawQuery()==null&&itemPath.matches("/(?:movies|tvshows|series|episodes)/[^/]+/?")&&(h.equals("farsiland.com")||h.equals("www.farsiland.com")||h.equals("image.tmdb.org"));
+            }
             if(itemHost.equals("namakadeh.com")||itemHost.equals("namakade.com")){
                 if(!itemPath.startsWith("/movies/")&&!itemPath.startsWith("/series/")&&!itemPath.startsWith("/serieses/")&&!itemPath.startsWith("/iran-1-movies/")&&!itemPath.startsWith("/best-1-movies/"))return false;
                 return h.equals("namakadeh.com")||h.equals("namakade.com")||h.equals("media.negahestan.com");
